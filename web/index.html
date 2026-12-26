@@ -612,7 +612,7 @@ main > .card, main > section:not(#page-dl), .dl-grid, footer { max-width: 1440px
 .scroll-more { position: absolute; left: 50%; bottom: 1.2vw; z-index: 2; margin-left: -22px; width: 44px; height: 44px; border-radius: 50%;
   display: grid; place-items: center; border: 1px solid currentColor; background: rgba(0, 0, 0, .35); color: var(--print); opacity: .75; cursor: pointer;
   animation: scroll-bob 2.4s ease-in-out infinite; transition: opacity .3s; }
-#dl-grid { scroll-margin-top: 110px; }
+#dl-grid, #ex-card { scroll-margin-top: 110px; }
 .card h3.sub { margin: 18px 0 8px; font-size: .95em; color: var(--ink-dim); }
 .rest-hint { margin: -4px 0 12px; font-size: .88em; color: #fde68a; }
 .help { max-width: 820px; margin-inline: auto; }
@@ -1152,6 +1152,7 @@ const I18N = {
     pkg_can_delete: "Installed. You can now delete the PKG to free {size}.",
     pkg_ready_t: "Download complete", pkg_ready_text: "\"{name}\" is ready. Install it now?", pkg_install_now: "Install now", later: "Later",
     quick_settings: "Settings", pkg_auto_del: "Auto-delete PKG after installation", pkg_auto_del_hint: "Permanently deletes the .pkg file once the PS5 confirms installation completed. There is no recycle bin.", pkg_del_after: "Delete the PKG after installing (frees {size})", pkg_deleted_done: "Installed · PKG deleted",
+    pkg_done_t: "Installation complete", pkg_done_del_text: "\"{name}\" is installed. Delete the PKG file now to free {size}?",
     no_space: "Not enough space: it needs {need} and this drive has {free} free. Free up space, or choose an external drive.",
     pkg_e_refused: "The PS5 refused it. This same game or update may already be there, or an earlier installation is still finishing.",
     pkg_e_installer: "The PS5's installer refused it (code {code}).",
@@ -1258,6 +1259,7 @@ const I18N = {
     pkg_can_delete: "Instalado. Agora você pode excluir o PKG para liberar {size}.",
     pkg_ready_t: "Download concluído", pkg_ready_text: "\"{name}\" terminou de baixar. Deseja instalar agora?", pkg_install_now: "Instalar agora", later: "Depois",
     quick_settings: "Configurações", pkg_auto_del: "Autoexcluir PKG após a instalação", pkg_auto_del_hint: "Exclui permanentemente o arquivo .pkg assim que o PS5 confirmar a instalação concluída. Não há lixeira.", pkg_del_after: "Excluir o PKG após instalar (libera {size})", pkg_deleted_done: "Instalado · PKG excluído",
+    pkg_done_t: "Instalação concluída", pkg_done_del_text: "\"{name}\" foi instalado. Deseja excluir o arquivo PKG agora para liberar {size}?",
     no_space: "Sem espaço: precisa de {need} e esse disco tem {free} livres. Libere espaço ou escolha um HD externo.",
     pkg_e_refused: "O PS5 recusou. Este mesmo jogo ou atualização já pode estar lá, ou uma instalação anterior ainda está terminando.",
     pkg_e_installer: "O instalador do PS5 recusou (código {code}).",
@@ -1364,6 +1366,7 @@ const I18N = {
     pkg_can_delete: "Instalado. Ya puedes borrar el PKG para liberar {size}.",
     pkg_ready_t: "Descarga completada", pkg_ready_text: "\"{name}\" está listo. ¿Instalarlo ahora?", pkg_install_now: "Instalar ahora", later: "Más tarde",
     quick_settings: "Ajustes", pkg_auto_del: "Eliminar PKG automáticamente tras instalar", pkg_auto_del_hint: "Elimina permanentemente el archivo .pkg cuando la PS5 confirme la instalación. No hay papelera.", pkg_del_after: "Eliminar el PKG tras instalar (libera {size})", pkg_deleted_done: "Instalado · PKG eliminado",
+    pkg_done_t: "Instalación completada", pkg_done_del_text: "\"{name}\" se ha instalado. ¿Borrar el archivo PKG ahora para liberar {size}?",
     no_space: "No hay espacio: necesita {need} y este disco tiene {free} libres. Libera espacio o elige un disco externo.",
     pkg_e_refused: "La PS5 lo rechazó. Puede que este juego o actualización ya esté, o que una instalación anterior aún esté terminando.",
     pkg_e_installer: "El instalador de la PS5 lo rechazó (código {code}).",
@@ -1470,6 +1473,7 @@ const I18N = {
     pkg_can_delete: "Installé. Vous pouvez maintenant supprimer le PKG pour libérer {size}.",
     pkg_ready_t: "Téléchargement terminé", pkg_ready_text: "« {name} » est prêt. L'installer maintenant ?", pkg_install_now: "Installer maintenant", later: "Plus tard",
     quick_settings: "Paramètres", pkg_auto_del: "Supprimer le PKG après l'installation", pkg_auto_del_hint: "Supprime définitivement le fichier .pkg dès que la PS5 confirme la fin de l'installation. Il n'y a pas de corbeille.", pkg_del_after: "Supprimer le PKG après installation (libère {size})", pkg_deleted_done: "Installé · PKG supprimé",
+    pkg_done_t: "Installation terminée", pkg_done_del_text: "« {name} » est installé. Supprimer le fichier PKG maintenant pour libérer {size} ?",
     no_space: "Pas assez d'espace : il faut {need} et ce disque a {free} libres. Libérez de l'espace ou choisissez un disque externe.",
     pkg_e_refused: "La PS5 l'a refusé. Ce jeu ou cette mise à jour est peut-être déjà là, ou une installation précédente se termine encore.",
     pkg_e_installer: "L'installateur de la PS5 l'a refusé (code {code}).",
@@ -1576,6 +1580,7 @@ const I18N = {
     pkg_can_delete: "Installiert. Du kannst das PKG jetzt löschen und {size} freigeben.",
     pkg_ready_t: "Download abgeschlossen", pkg_ready_text: "\"{name}\" ist fertig. Jetzt installieren?", pkg_install_now: "Jetzt installieren", later: "Später",
     quick_settings: "Einstellungen", pkg_auto_del: "PKG nach der Installation automatisch löschen", pkg_auto_del_hint: "Löscht die .pkg-Datei dauerhaft, sobald die PS5 die Installation bestätigt. Es gibt keinen Papierkorb.", pkg_del_after: "PKG nach der Installation löschen (gibt {size} frei)", pkg_deleted_done: "Installiert · PKG gelöscht",
+    pkg_done_t: "Installation abgeschlossen", pkg_done_del_text: "\"{name}\" wurde installiert. Die PKG-Datei jetzt löschen, um {size} freizugeben?",
     no_space: "Nicht genug Platz: braucht {need}, auf diesem Laufwerk sind {free} frei. Schaffe Platz oder wähle ein externes Laufwerk.",
     pkg_e_refused: "Die PS5 hat es abgelehnt. Vielleicht ist dieses Spiel oder Update schon da, oder eine frühere Installation läuft noch.",
     pkg_e_installer: "Der Installer der PS5 hat es abgelehnt (Code {code}).",
@@ -1682,6 +1687,7 @@ const I18N = {
     pkg_can_delete: "Установлено. Теперь можно удалить PKG и освободить {size}.",
     pkg_ready_t: "Загрузка завершена", pkg_ready_text: "«{name}» загружен. Установить сейчас?", pkg_install_now: "Установить сейчас", later: "Позже",
     quick_settings: "Настройки", pkg_auto_del: "Автоудалять PKG после установки", pkg_auto_del_hint: "Безвозвратно удаляет файл .pkg после подтверждения установки на PS5. Корзины нет.", pkg_del_after: "Удалить PKG после установки (освободит {size})", pkg_deleted_done: "Установлено · PKG удалён",
+    pkg_done_t: "Установка завершена", pkg_done_del_text: "«{name}» установлена. Удалить файл PKG сейчас, чтобы освободить {size}?",
     no_space: "Недостаточно места: нужно {need}, на этом диске свободно {free}. Освободите место или выберите внешний диск.",
     pkg_e_refused: "PS5 отказалась. Возможно, эта игра или обновление уже есть, или предыдущая установка ещё завершается.",
     pkg_e_installer: "Установщик PS5 отказал (код {code}).",
@@ -1788,6 +1794,7 @@ const I18N = {
     pkg_can_delete: "インストールしました。PKG を削除すると {size} 空きます。",
     pkg_ready_t: "ダウンロード完了", pkg_ready_text: "「{name}」の準備ができました。今すぐインストールしますか？", pkg_install_now: "今すぐインストール", later: "あとで",
     quick_settings: "設定", pkg_auto_del: "インストール後に PKG を自動削除", pkg_auto_del_hint: "PS5 でインストール完了が確認されると .pkg ファイルを完全に削除します。ごみ箱はありません。", pkg_del_after: "インストール後に PKG を削除（{size} 空きます）", pkg_deleted_done: "インストール済み · PKG 削除済み",
+    pkg_done_t: "インストール完了", pkg_done_del_text: "「{name}」をインストールしました。PKG ファイルを削除して {size} 空けますか？",
     no_space: "容量が足りません: 必要 {need}、このドライブの空き {free}。空きを作るか、外付けドライブを選んでください。",
     pkg_e_refused: "PS5 に拒否されました。このゲームやアップデートがすでにあるか、前のインストールがまだ終わっていない可能性があります。",
     pkg_e_installer: "PS5 のインストーラーに拒否されました（コード {code}）。",
@@ -2450,7 +2457,14 @@ function artCss(b) {
   document.head.appendChild(el);
 }
 /* After an update the new copy answers with another version: reload to get its page (PS5, 10 Dec) */
-let pageBuild = "", lastPkgActive = false;
+let pageBuild = "", lastPkgActive = false, lastDlActive = false, lastExActive = false;
+function scrollToEl(node) {
+  if (!node) return;
+  setTimeout(function () {
+    try { node.scrollIntoView({ behavior: "smooth", block: "start" }); }
+    catch (e) { node.scrollIntoView(true); }
+  }, 80);
+}
 async function poll() {
   try {
     const r = await fetch("/api/state", { cache: "no-store" });
@@ -2462,8 +2476,15 @@ async function poll() {
     if (!langFromUser && I18N[state.lang] && state.lang !== lang) { lang = state.lang; applyLang(); }
     $("ver").textContent = "v" + state.version;
     const pkgOn = !!(state && state.pkg_active);
+    const dlOn = !!((state.downloads || []).some(function (d) { return d.state === "running" || d.state === "queued"; })
+      || (state.torbox || []).some(function (j) { return j.state === "adding" || j.state === "waiting" || j.state === "choose"; }));
+    const exOn = !!(state.job && state.job.op === "extract" && state.job.state === "running");
     if (pkgOn && !lastPkgActive && tab !== "pkg") { showTab("pkg"); window.scrollTo(0, 0); }
+    else if (TV && dlOn && !lastDlActive && !pkgOn) { if (tab !== "dl") showTab("dl"); scrollToEl($("dl-grid")); }
+    else if (TV && exOn && !lastExActive && !pkgOn && !dlOn) { if (tab !== "dl") showTab("dl"); scrollToEl($("ex-card")); }
     lastPkgActive = pkgOn;
+    lastDlActive = dlOn;
+    lastExActive = exOn;
     renderPhone();
     renderDownloads(); renderJob(); renderExNow(); renderRestHint(); renderSettings(); renderCatch(); renderTorbox(); renderUseTb(); renderUpdate(); renderSupportAsk();
     if (tab === "dl") { loadHistory(); loadExtractions(); }
@@ -2993,11 +3014,31 @@ function renderExtractions() {
 
 /* ---------- packages ---------- */
 const PKG = /\.f?pkg$/i;
-let pkgData = { installs: [], found: [], scanning: false, scanned: false }, pkgShown = "";
+let pkgData = { installs: [], found: [], scanning: false, scanned: false }, pkgShown = "", knownPkgDone = null;
 async function loadPkg() {
   try { pkgData = await api("GET", "/api/pkg"); } catch (e) { return; }
+  let freshDone = null;
+  if (knownPkgDone === null) {
+    knownPkgDone = {};
+    (pkgData.installs || []).forEach(function (p) { if (p.state === "done") knownPkgDone[p.id] = true; });
+  } else {
+    (pkgData.installs || []).forEach(function (p) {
+      if (p.state === "done" && !p.deleted && !knownPkgDone[p.id] && !freshDone) freshDone = p;
+      if (p.state === "done") knownPkgDone[p.id] = true;
+    });
+  }
   const now = JSON.stringify(pkgData);
   if (now !== pkgShown) { pkgShown = now; renderPkg(); }
+  if (freshDone && !modalDone && !(state && state.pkg_active)) {
+    modal({
+      title: t("pkg_done_t"),
+      text: t("pkg_done_del_text", { name: freshDone.name || baseName(freshDone.path), size: fmtBytes(freshDone.size) }),
+      items: [freshDone.path],
+      yes: t("pkg_delete"),
+      no: t("later"),
+      danger: true
+    }).then(function (ok) { if (ok) startJob("/api/fs/delete", { paths: [freshDone.path] }); });
+  }
 }
 async function scanPkg() {
   try { await api("POST", "/api/pkg/scan"); } catch (e) { return; }
