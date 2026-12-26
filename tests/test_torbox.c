@@ -197,6 +197,16 @@ static void test_tb_normalize_web_link_rewrites_vikingfile_mirror(void)
     check(untouched, "other hosts keep their URL and fragment");
 }
 
+static void test_tb_is_not_cached_detects_cache_race(void)
+{
+    /* arrange */
+    const char *not_cached = "{\"success\":false,\"error\":\"DOWNLOAD_NOT_CACHED\",\"detail\":\"no files yet\",\"data\":null}";
+    const char *other = "{\"success\":false,\"error\":\"BAD_TOKEN\",\"detail\":\"invalid\",\"data\":null}";
+    /* act & assert */
+    check(tb_is_not_cached(not_cached), "DOWNLOAD_NOT_CACHED is detected");
+    check(!tb_is_not_cached(other) && !tb_is_not_cached(NULL), "other errors and NULL return 0");
+}
+
 int main(void)
 {
     test_tb_parse_created_cached_and_queued_give_id_or_hash();
@@ -210,6 +220,7 @@ int main(void)
     test_tb_parse_device_start_reads_code_and_urls();
     test_tb_parse_device_token_handles_pending_and_token();
     test_tb_normalize_web_link_rewrites_vikingfile_mirror();
+    test_tb_is_not_cached_detects_cache_race();
     printf("test_torbox: %d checks, %d failures\n", g_checks, g_failures);
     return g_failures != 0;
 }

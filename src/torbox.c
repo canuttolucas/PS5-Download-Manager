@@ -37,6 +37,7 @@ typedef struct {
     int used, id, state, torrent_id, tries, conns;
     int web;                     /* a site's link (TorBox's web downloads), not a magnet link */
     int need_password;           /* 1 when TorBox asked for a password for this web link */
+    int finalizing, wait_cache;  /* 1 while waiting for TorBox's CDN link after 100% */
     char hash[64], name[256], dir[FS_PATH_MAX], link[MAGNET_MAX], orig_link[MAGNET_MAX], password[256], error[192];
     double progress;
     long long size, speed, next;
@@ -380,25 +381,79 @@ int tb_check_key(const char *key, char *err, size_t errn)
     return ok;
 }
 
+int tb_is_not_cached(const char *json)
+{
+    const char *obj = object_of(json);
+    char code[64] = "";
+    return obj && json_str(obj, "error", code, sizeof(code)) && !strcmp(code, "DOWNLOAD_NOT_CACHED");
+}
+
+static int probe_ready_link(int web, int torrent_id, int file_id, const char *key, int *not_cached, char *err, size_t errn)
+{
+    char *ans = malloc(SMALL_MAX);
+    char *link = malloc(HTTP_URL_MAX);
+    char *path = malloc(512);
+    int status = 0, answered = 0, ok = 0;
+    *not_cached = 0;
+    if (!ans || !link || !path) {
+        free(ans);
+        free(link);
+        free(path);
+        snprintf(err, errn, "out of memory");
+        return 0;
+    }
+    snprintf(path, 512, "%s?%s=%d&file_id=%d&token=%s", web ? "/webdl/requestdl" : "/torrents/requestdl",
+             web ? "web_id" : "torrent_id", torrent_id, file_id, key);
+    answered = call("GET", path, NULL, NULL, NULL, 0, ans, SMALL_MAX, &status, err, errn);
+    memset(path, 0, 512);
+    ok = answered && tb_parse_link(ans, status, link, HTTP_URL_MAX, err, errn);
+    if (!ok) *not_cached = !answered || status == 429 || status >= 500 || tb_is_not_cached(ans);
+    memset(link, 0, HTTP_URL_MAX);
+    free(ans);
+    free(link);
+    free(path);
+    return ok;
+}
+
 int tb_file_link(const char *url, char *out, size_t n, char *err, size_t errn)
 {
-    char prefix[256], web[256], key[SETTINGS_KEY_MAX], path[HTTP_URL_MAX];
-    int status = 0;
+    char prefix[256], web[256], key[SETTINGS_KEY_MAX];
+    char *path = malloc(HTTP_URL_MAX);
+    char *ans = malloc(SMALL_MAX);
+    int status = 0, ok = 0;
     snprintf(prefix, sizeof(prefix), "%s/torrents/requestdl?", api_base());
     snprintf(web, sizeof(web), "%s/webdl/requestdl?", api_base());
-    if (strncmp(url, prefix, strlen(prefix)) && strncmp(url, web, strlen(web))) return 0;
+    if (strncmp(url, prefix, strlen(prefix)) && strncmp(url, web, strlen(web))) {
+        free(path);
+        free(ans);
+        return 0;
+    }
     if (!settings_torbox_key(key, sizeof(key))) {
+        free(path);
+        free(ans);
         snprintf(err, errn, "there is no TorBox key: save it again on the page");
         return -1;
     }
+    if (!path || !ans) {
+        free(path);
+        free(ans);
+        memset(key, 0, sizeof(key));
+        snprintf(err, errn, "out of memory");
+        return -1;
+    }
     /* The key goes in the query here: that is how TorBox takes it for file links */
-    snprintf(path, sizeof(path), "%s&token=%s", url + strlen(api_base()), key);
-    char *ans = malloc(SMALL_MAX);
-    int ok = ans && call("GET", path, NULL, NULL, NULL, 0, ans, SMALL_MAX, &status, err, errn) &&
-             tb_parse_link(ans, status, out, n, err, errn);
-    if (!ans) snprintf(err, errn, "out of memory");
+    snprintf(path, HTTP_URL_MAX, "%s&token=%s", url + strlen(api_base()), key);
+    for (int tries = 0; tries < 4; tries++) {
+        int answered = call("GET", path, NULL, NULL, NULL, 0, ans, SMALL_MAX, &status, err, errn);
+        ok = answered && tb_parse_link(ans, status, out, n, err, errn);
+        if (ok || !answered || !tb_is_not_cached(ans) || tries == 3) break;
+        log_line("torbox: file link not cached yet, retrying (%d/3)", tries + 1);
+        for (int k = 0; k < 40 && g_running; k++) sleep_ms(100);
+        if (!g_running) break;
+    }
+    memset(path, 0, HTTP_URL_MAX);
+    free(path);
     free(ans);
-    memset(path, 0, sizeof(path));
     memset(key, 0, sizeof(key));
     if (ok) log_line("torbox: a file link was given");
     return ok ? 1 : -1;
@@ -612,6 +667,9 @@ static void step_follow(int id, const char *key)
     obj = !ok ? NULL : torrent_id > 0 ? data : by_hash(ans, hash);
     int got = obj && tb_parse_torrent(obj, &t);
     int ready = got && t.finished && t.present && t.nfile > 0;
+    int probe_ok = 0, not_cached = 0;
+    char probe_err[192] = "";
+    if (ready) probe_ok = probe_ready_link(web, t.id, t.file[0].id, key, &not_cached, probe_err, sizeof(probe_err));
     /* A site TorBox could not get the file from */
     int broken = got && !t.finished && (!strncasecmp(t.state, "failed", 6) || !strncasecmp(t.state, "error", 5));
 
@@ -640,11 +698,21 @@ static void step_follow(int id, const char *key)
         j->size = t.size;
         j->speed = t.speed;
         j->error[0] = 0;
-        if (ready) {
+        if (ready && probe_ok) {
+            j->finalizing = 0;
+            j->wait_cache = 0;
             memcpy(j->file, t.file, sizeof(j->file));
             j->nfile = t.nfile;
             j->state = J_CHOOSE;
             log_line("torbox %d: ready in TorBox, %d file(s)", id, t.nfile);
+        } else if (ready && not_cached && ++j->wait_cache <= 24) {
+            j->finalizing = 1;
+            j->progress = 1.0;
+            j->next = now_ms() + POLL_MS;
+            if (j->wait_cache == 1)
+                log_line("torbox %d: 100%% in TorBox, waiting for download link to become cached", id);
+        } else if (ready) {
+            fail_locked(j, probe_err[0] ? probe_err : "TorBox did not release the download link");
         }
         if (!torrent_id) save_locked();
     }
@@ -1068,9 +1136,9 @@ void tb_json(jb_t *b)
         if (!j->used) continue;
         jb_printf(b, "%s{\"id\":%d,\"name\":", first ? "" : ",", j->id);
         jb_str(b, j->name);
-        jb_printf(b, ",\"state\":\"%s\",\"progress\":%.3f,\"size\":%lld,\"speed\":%lld,\"need_password\":%s,\"can_direct\":%s,\"error\":",
-                  k_state[j->state], j->progress, j->size, j->speed, j->need_password ? "true" : "false",
-                  (j->web && j->state == J_FAILED && j->orig_link[0]) ? "true" : "false");
+        jb_printf(b, ",\"state\":\"%s\",\"progress\":%.3f,\"size\":%lld,\"speed\":%lld,\"finalizing\":%s,\"need_password\":%s,\"can_direct\":%s,\"error\":",
+                  k_state[j->state], j->progress, j->size, j->speed, j->finalizing ? "true" : "false",
+                  j->need_password ? "true" : "false", (j->web && j->state == J_FAILED && j->orig_link[0]) ? "true" : "false");
         jb_str(b, j->error);
         jb_printf(b, ",\"files\":[");
         for (int k = 0; j->state == J_CHOOSE && k < j->nfile; k++) {

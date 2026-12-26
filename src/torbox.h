@@ -105,4 +105,7 @@ int tb_parse_device_start(const char *json, int status, tb_device_t *out, char *
 /* Reads the answer to POST /user/auth/device/token. Returns 1 with token set, 0 with *pending=1 to keep polling, or 0 with err set. */
 int tb_parse_device_token(const char *json, int status, char *token, size_t tn, int *pending, char *err, size_t errn);
 
+/* 1 when TorBox's error JSON indicates the file is not cached yet (DOWNLOAD_NOT_CACHED). */
+int tb_is_not_cached(const char *json);
+
 #endif /* TORBOX_H */
