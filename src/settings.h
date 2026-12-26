@@ -43,6 +43,9 @@ int settings_pkg_auto_delete(void);
 /* Changes and saves whether PKG files default to auto-delete after installation. */
 void settings_set_pkg_auto_delete(int on);
 
+/* Changes and saves whether finished PKG downloads auto-install after a countdown. */
+void settings_set_pkg_auto_install(int on);
+
 /* 1 when the page should ask for support: after `downloads` finished downloads, and not before the date last set. now in seconds. */
 int settings_support_due(int downloads, long long now);
 

@@ -40,7 +40,7 @@ PKGs:
 - Installs PKGs from the Files tab, the histories, or the Install PKG tab, which finds the ones on the console and the drives. Before installing, it shows the packages by game, with the game's picture, each package's type and the order they install in, warns when an update or DLC has no base game on the console or in the list, and shows how much space the console will have left; a package that does not fit is not installed. The PKG can be deleted there once the game is installed.
 - A queue that puts the game first, then its update, then its DLC. It shows the progress, and the reason when the PS5 refuses one.
 - Shows the game's picture on the packages, and on game and app folders in the Files tab (such as `/data/homebrew`).
-- Says "installed" only when the PS5 says so. The PKG file is only deleted when you confirm it or enable the optional "Auto-delete PKG after installation" setting in quick settings or the install prompt.
+- Says "installed" only when the PS5 says so. You can optionally enable a 3-second auto-install countdown after a PKG download finishes, and the PKG file is only deleted when you confirm it or enable the optional "Auto-delete PKG after installation" setting in quick settings or the install prompt.
 
 Files:
 

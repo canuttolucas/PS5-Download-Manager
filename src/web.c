@@ -691,9 +691,11 @@ static void handle(int fd)
     } else if (!strcmp(target, "/api/settings") && !strcmp(method, "POST")) {
         int has_limit = json_get(body, "limit") != NULL;
         int has_del = json_get(body, "pkg_auto_delete") != NULL;
+        int has_inst = json_get(body, "pkg_auto_install") != NULL;
         if (has_limit) settings_set_limit(json_num(body, "limit", 0));
         if (has_del) settings_set_pkg_auto_delete(json_bool(body, "pkg_auto_delete", 0));
-        respond_result(fd, has_limit || has_del, "setting is required");
+        if (has_inst) settings_set_pkg_auto_install(json_bool(body, "pkg_auto_install", 0));
+        respond_result(fd, has_limit || has_del || has_inst, "setting is required");
     } else if (!strcmp(target, "/api/support") && !strcmp(method, "POST")) {
         char action[16] = "";
         json_str(body, "action", action, sizeof(action));

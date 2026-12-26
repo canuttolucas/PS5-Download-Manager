@@ -82,6 +82,26 @@ static void test_settings_support_due_after_two_downloads_waits_after_an_answer(
     check(!settings_say("support_after"), "support: the date is not sent to the page with the settings");
 }
 
+static void test_settings_pkg_auto_install_and_delete_survive_restart(void)
+{
+    /* arrange */
+    settings_init(g_root);
+    /* act */
+    settings_set_pkg_auto_install(1);
+    settings_set_pkg_auto_delete(1);
+    settings_init(g_root);
+    /* assert */
+    check(settings_say("\"pkg_auto_install\":true"), "pkg auto-install survives a restart");
+    check(settings_say("\"pkg_auto_delete\":true"), "pkg auto-delete survives a restart");
+    /* act */
+    settings_set_pkg_auto_install(0);
+    settings_set_pkg_auto_delete(0);
+    settings_init(g_root);
+    /* assert */
+    check(settings_say("\"pkg_auto_install\":false"), "pkg auto-install turns off and survives a restart");
+    check(settings_say("\"pkg_auto_delete\":false"), "pkg auto-delete turns off and survives a restart");
+}
+
 int main(void)
 {
     char tmpl[] = "/tmp/ps5dm_settings_XXXXXX", logp[300], cmd[300];
@@ -93,6 +113,7 @@ int main(void)
     fs_set_roots(roots, 1);
     test_settings_survive_a_restart_and_follow_folders();
     test_settings_support_due_after_two_downloads_waits_after_an_answer();
+    test_settings_pkg_auto_install_and_delete_survive_restart();
     snprintf(cmd, sizeof(cmd), "rm -rf '%s'", g_root);
     if (system(cmd) != 0) printf("cleanup failed\n");
     printf("test_settings: %d checks, %d failures\n", g_checks, g_failures);
