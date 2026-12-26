@@ -1137,6 +1137,7 @@ const I18N = {
     room_need: "Needs", room_free: "Free now", room_after: "Free after", pkg_room_unknown: "The PS5's free space could not be read.",
     pkg_no_room: "It does not fit on the PS5: it needs {need} and there are {free} free. Free up {short} to install it.",
     pkg_can_delete: "Installed. You can now delete the PKG to free {size}.",
+    pkg_ready_t: "Download complete", pkg_ready_text: "\"{name}\" is ready. Install it now?", pkg_install_now: "Install now", later: "Later",
     no_space: "Not enough space: it needs {need} and this drive has {free} free. Free up space, or choose an external drive.",
     pkg_e_refused: "The PS5 refused it. This same game or update may already be there, or an earlier installation is still finishing.",
     pkg_e_installer: "The PS5's installer refused it (code {code}).",
@@ -1241,6 +1242,7 @@ const I18N = {
     room_need: "Precisa", room_free: "Livre agora", room_after: "Livre depois", pkg_room_unknown: "Não deu para ler o espaço livre do PS5.",
     pkg_no_room: "Não cabe no PS5: precisa de {need} e há {free} livres. Libere {short} para instalar.",
     pkg_can_delete: "Instalado. Agora você pode excluir o PKG para liberar {size}.",
+    pkg_ready_t: "Download concluído", pkg_ready_text: "\"{name}\" terminou de baixar. Deseja instalar agora?", pkg_install_now: "Instalar agora", later: "Depois",
     no_space: "Sem espaço: precisa de {need} e esse disco tem {free} livres. Libere espaço ou escolha um HD externo.",
     pkg_e_refused: "O PS5 recusou. Este mesmo jogo ou atualização já pode estar lá, ou uma instalação anterior ainda está terminando.",
     pkg_e_installer: "O instalador do PS5 recusou (código {code}).",
@@ -1345,6 +1347,7 @@ const I18N = {
     room_need: "Necesita", room_free: "Libre ahora", room_after: "Libre después", pkg_room_unknown: "No se pudo leer el espacio libre de la PS5.",
     pkg_no_room: "No cabe en la PS5: necesita {need} y hay {free} libres. Libera {short} para instalarlo.",
     pkg_can_delete: "Instalado. Ya puedes borrar el PKG para liberar {size}.",
+    pkg_ready_t: "Descarga completada", pkg_ready_text: "\"{name}\" está listo. ¿Instalarlo ahora?", pkg_install_now: "Instalar ahora", later: "Más tarde",
     no_space: "No hay espacio: necesita {need} y este disco tiene {free} libres. Libera espacio o elige un disco externo.",
     pkg_e_refused: "La PS5 lo rechazó. Puede que este juego o actualización ya esté, o que una instalación anterior aún esté terminando.",
     pkg_e_installer: "El instalador de la PS5 lo rechazó (código {code}).",
@@ -1449,6 +1452,7 @@ const I18N = {
     room_need: "Nécessite", room_free: "Libre maintenant", room_after: "Libre après", pkg_room_unknown: "Impossible de lire l'espace libre de la PS5.",
     pkg_no_room: "Il ne tient pas sur la PS5 : il faut {need} et il y a {free} libres. Libérez {short} pour l'installer.",
     pkg_can_delete: "Installé. Vous pouvez maintenant supprimer le PKG pour libérer {size}.",
+    pkg_ready_t: "Téléchargement terminé", pkg_ready_text: "« {name} » est prêt. L'installer maintenant ?", pkg_install_now: "Installer maintenant", later: "Plus tard",
     no_space: "Pas assez d'espace : il faut {need} et ce disque a {free} libres. Libérez de l'espace ou choisissez un disque externe.",
     pkg_e_refused: "La PS5 l'a refusé. Ce jeu ou cette mise à jour est peut-être déjà là, ou une installation précédente se termine encore.",
     pkg_e_installer: "L'installateur de la PS5 l'a refusé (code {code}).",
@@ -1553,6 +1557,7 @@ const I18N = {
     room_need: "Braucht", room_free: "Jetzt frei", room_after: "Danach frei", pkg_room_unknown: "Der freie Speicher der PS5 ließ sich nicht lesen.",
     pkg_no_room: "Passt nicht auf die PS5: braucht {need}, frei sind {free}. Gib {short} frei, um es zu installieren.",
     pkg_can_delete: "Installiert. Du kannst das PKG jetzt löschen und {size} freigeben.",
+    pkg_ready_t: "Download abgeschlossen", pkg_ready_text: "\"{name}\" ist fertig. Jetzt installieren?", pkg_install_now: "Jetzt installieren", later: "Später",
     no_space: "Nicht genug Platz: braucht {need}, auf diesem Laufwerk sind {free} frei. Schaffe Platz oder wähle ein externes Laufwerk.",
     pkg_e_refused: "Die PS5 hat es abgelehnt. Vielleicht ist dieses Spiel oder Update schon da, oder eine frühere Installation läuft noch.",
     pkg_e_installer: "Der Installer der PS5 hat es abgelehnt (Code {code}).",
@@ -1657,6 +1662,7 @@ const I18N = {
     room_need: "Нужно", room_free: "Свободно сейчас", room_after: "Свободно после", pkg_room_unknown: "Не удалось узнать свободное место на PS5.",
     pkg_no_room: "Не помещается на PS5: нужно {need}, свободно {free}. Освободите {short}, чтобы установить.",
     pkg_can_delete: "Установлено. Теперь можно удалить PKG и освободить {size}.",
+    pkg_ready_t: "Загрузка завершена", pkg_ready_text: "«{name}» загружен. Установить сейчас?", pkg_install_now: "Установить сейчас", later: "Позже",
     no_space: "Недостаточно места: нужно {need}, на этом диске свободно {free}. Освободите место или выберите внешний диск.",
     pkg_e_refused: "PS5 отказалась. Возможно, эта игра или обновление уже есть, или предыдущая установка ещё завершается.",
     pkg_e_installer: "Установщик PS5 отказал (код {code}).",
@@ -1761,6 +1767,7 @@ const I18N = {
     room_need: "必要", room_free: "現在の空き", room_after: "インストール後の空き", pkg_room_unknown: "PS5 の空き容量を読み取れませんでした。",
     pkg_no_room: "PS5 に入りません: 必要 {need}、空き {free}。インストールするには {short} 空けてください。",
     pkg_can_delete: "インストールしました。PKG を削除すると {size} 空きます。",
+    pkg_ready_t: "ダウンロード完了", pkg_ready_text: "「{name}」の準備ができました。今すぐインストールしますか？", pkg_install_now: "今すぐインストール", later: "あとで",
     no_space: "容量が足りません: 必要 {need}、このドライブの空き {free}。空きを作るか、外付けドライブを選んでください。",
     pkg_e_refused: "PS5 に拒否されました。このゲームやアップデートがすでにあるか、前のインストールがまだ終わっていない可能性があります。",
     pkg_e_installer: "PS5 のインストーラーに拒否されました（コード {code}）。",
@@ -2405,7 +2412,7 @@ function artCss(b) {
   document.head.appendChild(el);
 }
 /* After an update the new copy answers with another version: reload to get its page (PS5, 10 Dec) */
-let pageBuild = "";
+let pageBuild = "", lastPkgActive = false;
 async function poll() {
   try {
     const r = await fetch("/api/state", { cache: "no-store" });
@@ -2416,6 +2423,9 @@ async function poll() {
     pageBuild = build;
     if (!langFromUser && I18N[state.lang] && state.lang !== lang) { lang = state.lang; applyLang(); }
     $("ver").textContent = "v" + state.version;
+    const pkgOn = !!(state && state.pkg_active);
+    if (pkgOn && !lastPkgActive && tab !== "pkg") { showTab("pkg"); window.scrollTo(0, 0); }
+    lastPkgActive = pkgOn;
     renderPhone();
     renderDownloads(); renderJob(); renderExNow(); renderRestHint(); renderSettings(); renderCatch(); renderTorbox(); renderUseTb(); renderUpdate(); renderSupportAsk();
     if (tab === "dl") { loadHistory(); loadExtractions(); }
@@ -2813,11 +2823,25 @@ function renderTorbox() {
 }
 
 /* ---------- history ---------- */
-let historyData = [], historyShown = "";
+let historyData = [], historyShown = "", knownDoneIds = null;
 async function loadHistory() {
   try { historyData = (await api("GET", "/api/history")).history; } catch (e) { return; }
+  let freshPkg = null;
+  if (knownDoneIds === null) {
+    knownDoneIds = {};
+    historyData.forEach(function (h) { knownDoneIds[h.id] = true; });
+  } else {
+    historyData.forEach(function (h) {
+      if (!knownDoneIds[h.id] && h.state === "done" && PKG.test(h.name) && !freshPkg) freshPkg = h;
+      knownDoneIds[h.id] = true;
+    });
+  }
   const now = JSON.stringify(historyData);
   if (now !== historyShown) { historyShown = now; renderHistory(); }
+  if (freshPkg && !modalDone && !(state && state.pkg_active)) {
+    modal({ title: t("pkg_ready_t"), text: t("pkg_ready_text", { name: freshPkg.name }), yes: t("pkg_install_now"), no: t("later") })
+      .then(function (ok) { if (ok) installPkgs([freshPkg.path]); });
+  }
 }
 function startJob(path, body) { act(async function () { await api("POST", path, body); jobWatch = true; }); }
 function renderHistory() {

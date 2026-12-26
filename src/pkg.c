@@ -27,9 +27,9 @@
 #define PARAM_MAX      (256 * 1024)
 #define ICON_MAX       (4 * 1024 * 1024)
 #define GAMES_MAX      500       /* game folders said in one folder */
-#define POLL_MS        3000
+#define POLL_MS        1500
 #define SILENT_POLLS   20        /* this many without an answer, and how it went is not known */
-#define PLAYABLE_MS    30000     /* "playable" with everything copied for this long is the end */
+#define PLAYABLE_MS    5000      /* "playable" at 100% stayed so for 30 s on PS5 14.42 (26 Dec); 5 s confirms completion promptly */
 #define ROOM_MARGIN    (512LL * 1024 * 1024)  /* left free on the console after an installation */
 
 #define ERR_SPACE      0x80b21104u

@@ -210,7 +210,8 @@ static void send_state(int fd, const char *head)
     tb_auth_json(&b);
     jb_printf(&b, ",");
     upd_json(&b);
-    jb_printf(&b, ",\"support\":%s}", settings_support_due(history_done_count(), (long long)time(NULL)) ? "true" : "false");
+    jb_printf(&b, ",\"pkg_active\":%s,\"support\":%s}", pkg_is_active() ? "true" : "false",
+              settings_support_due(history_done_count(), (long long)time(NULL)) ? "true" : "false");
     respond_json(fd, 200, &b);
     jb_free(&b);
 }
