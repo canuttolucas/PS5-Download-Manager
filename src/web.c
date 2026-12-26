@@ -207,6 +207,8 @@ static void send_state(int fd, const char *head)
     jb_printf(&b, ",");
     tb_json(&b);
     jb_printf(&b, ",");
+    tb_auth_json(&b);
+    jb_printf(&b, ",");
     upd_json(&b);
     jb_printf(&b, ",\"support\":%s}", settings_support_due(history_done_count(), (long long)time(NULL)) ? "true" : "false");
     respond_json(fd, 200, &b);
@@ -503,10 +505,24 @@ static void api_torbox(int fd, const char *method, const char *rest, const char 
         memset(magnet, 0, sizeof(magnet));
     } else if (!strcmp(rest, "/key") && !strcmp(method, "POST")) {
         int ok = json_str(body, "key", key, sizeof(key));
-        if (ok && !key[0]) settings_set_torbox_key("");
-        else if (ok && (ok = tb_check_key(key, err, sizeof(err))) != 0) settings_set_torbox_key(key);
+        if (ok && !key[0]) {
+            settings_set_torbox_key("");
+        } else if (ok && (ok = tb_check_key(key, err, sizeof(err))) != 0) {
+            settings_set_torbox_key(key);
+            settings_set_torbox_default(1);
+            tb_auth_cancel();
+        }
         respond_result(fd, ok, err[0] ? err : "key is required");
         memset(key, 0, sizeof(key));
+    } else if (!strcmp(rest, "/auth/start") && !strcmp(method, "POST")) {
+        respond_result(fd, tb_auth_start(err, sizeof(err)), err);
+    } else if (!strcmp(rest, "/auth/cancel") && !strcmp(method, "POST")) {
+        tb_auth_cancel();
+        respond_result(fd, 1, NULL);
+    } else if (!strcmp(rest, "/default") && !strcmp(method, "POST")) {
+        int ok = json_get(body, "on") != NULL;
+        if (ok) settings_set_torbox_default(json_bool(body, "on", 0));
+        respond_result(fd, ok, "on is required");
     } else if (!strcmp(rest, "/pick") && !strcmp(method, "POST")) {
         static int ids[TB_MAX_FILES];
         int n = 0;

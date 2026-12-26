@@ -43,8 +43,16 @@ typedef struct {
     int nfile;
 } job_t;
 
+enum { A_IDLE, A_WAITING, A_DONE, A_FAILED };
+static const char *const k_auth_state[] = { "idle", "waiting", "done", "failed" };
+
 static pthread_mutex_t g_lock = PTHREAD_MUTEX_INITIALIZER;
 static job_t g_job[MAX_JOBS];
+static struct {
+    int state, interval;
+    char device_code[128], code[32], url[384], friendly[128], error[192];
+    long long next, until, ended;
+} g_auth;
 static int g_next_id = 1;
 static char g_file[FS_PATH_MAX + 16];
 static volatile int g_running;
@@ -144,6 +152,60 @@ int tb_parse_link(const char *json, int status, char *out, size_t n, char *err, 
         return 0;
     }
     return 1;
+}
+
+static int key_ok(const char *key);
+
+int tb_parse_device_start(const char *json, int status, tb_device_t *out, char *err, size_t errn)
+{
+    const char *data;
+    memset(out, 0, sizeof(*out));
+    if (!tb_parse_answer(json, status, &data, err, errn)) return 0;
+    if (!data || *data != '{') {
+        snprintf(err, errn, "TorBox did not give a device code");
+        return 0;
+    }
+    json_str(data, "device_code", out->device_code, sizeof(out->device_code));
+    json_str(data, "code", out->code, sizeof(out->code));
+    if (!json_str(data, "verification_url_complete", out->url, sizeof(out->url)) || !out->url[0])
+        json_str(data, "verification_url", out->url, sizeof(out->url));
+    if (!json_str(data, "friendly_verification_url", out->friendly, sizeof(out->friendly)) || !out->friendly[0])
+        snprintf(out->friendly, sizeof(out->friendly), "https://tor.box/link");
+    out->interval = (int)json_num(data, "interval", 5);
+    if (out->interval < 3) out->interval = 3;
+    if (out->interval > 30) out->interval = 30;
+    out->expires_in = (int)json_num(data, "expires_in", 600);
+    if (out->expires_in < 60) out->expires_in = 60;
+    if (out->expires_in > 1800) out->expires_in = 1800;
+    if (!out->device_code[0] || !out->code[0]) {
+        snprintf(err, errn, "TorBox did not give a device code");
+        return 0;
+    }
+    if (!out->url[0]) snprintf(out->url, sizeof(out->url), "%s", out->friendly);
+    return 1;
+}
+
+int tb_parse_device_token(const char *json, int status, char *token, size_t tn, int *pending, char *err, size_t errn)
+{
+    const char *data;
+    *pending = 0;
+    token[0] = 0;
+    if (tb_parse_answer(json, status, &data, err, errn)) {
+        if (data && *data == '{') json_str(data, "access_token", token, tn);
+        else if (data && *data == '"') json_str_at(data, token, tn);
+        if (key_ok(token)) return 1;
+        token[0] = 0;
+        snprintf(err, errn, "TorBox did not return a valid API key");
+        return 0;
+    }
+    const char *obj = object_of(json);
+    char code[64] = "";
+    if (obj) json_str(obj, "error", code, sizeof(code));
+    if (!strcmp(code, "DEVICE_CODE_NOT_USED") || !strcmp(code, "AUTHORIZATION_PENDING") || !strcmp(code, "SLOW_DOWN")) {
+        *pending = 1;
+        err[0] = 0;
+    }
+    return 0;
 }
 
 /* ---------- magnet links ---------- */
@@ -530,15 +592,89 @@ static void step_follow(int id, const char *key)
     pthread_mutex_unlock(&g_lock);
 }
 
+static void step_auth(void)
+{
+    char device_code[128], err[192] = "";
+    long long now = now_ms();
+    int interval = 5;
+    pthread_mutex_lock(&g_lock);
+    if (g_auth.state != A_WAITING) {
+        pthread_mutex_unlock(&g_lock);
+        return;
+    }
+    if (now >= g_auth.until) {
+        memset(g_auth.device_code, 0, sizeof(g_auth.device_code));
+        g_auth.state = A_FAILED;
+        g_auth.ended = now;
+        snprintf(g_auth.error, sizeof(g_auth.error), "the code expired: start again");
+        pthread_mutex_unlock(&g_lock);
+        log_line("torbox: device link expired");
+        return;
+    }
+    snprintf(device_code, sizeof(device_code), "%s", g_auth.device_code);
+    interval = g_auth.interval > 0 ? g_auth.interval : 5;
+    pthread_mutex_unlock(&g_lock);
+
+    char *ans = malloc(SMALL_MAX);
+    if (!ans) {
+        pthread_mutex_lock(&g_lock);
+        if (g_auth.state == A_WAITING) g_auth.next = now_ms() + interval * 1000LL;
+        pthread_mutex_unlock(&g_lock);
+        return;
+    }
+    jb_t req;
+    jb_init(&req);
+    jb_printf(&req, "{\"device_code\":");
+    jb_str(&req, device_code);
+    jb_printf(&req, "}");
+    memset(device_code, 0, sizeof(device_code));
+
+    int status = 0, pending = 0;
+    char token[SETTINGS_KEY_MAX] = "";
+    int answered = !req.failed && call("POST", "/user/auth/device/token", NULL, "application/json", req.buf, req.len, ans, SMALL_MAX,
+                                       &status, err, sizeof(err));
+    jb_free(&req);
+    int ok = answered && tb_parse_device_token(ans, status, token, sizeof(token), &pending, err, sizeof(err));
+    free(ans);
+
+    if (ok) {
+        settings_set_torbox_key(token);
+        settings_set_torbox_default(1);
+        memset(token, 0, sizeof(token));
+    }
+    pthread_mutex_lock(&g_lock);
+    if (g_auth.state != A_WAITING) {
+        pthread_mutex_unlock(&g_lock);
+        return;
+    }
+    if (ok) {
+        memset(g_auth.device_code, 0, sizeof(g_auth.device_code));
+        g_auth.state = A_DONE;
+        g_auth.ended = now_ms();
+        g_auth.error[0] = 0;
+        log_line("torbox: connected via device link");
+    } else if (pending || !answered || status == 429 || status >= 500) {
+        g_auth.next = now_ms() + interval * 1000LL;
+    } else {
+        memset(g_auth.device_code, 0, sizeof(g_auth.device_code));
+        g_auth.state = A_FAILED;
+        g_auth.ended = now_ms();
+        snprintf(g_auth.error, sizeof(g_auth.error), "%s", err[0] ? err : "TorBox refused the device code");
+        log_line("torbox: device link failed: %s", g_auth.error);
+    }
+    pthread_mutex_unlock(&g_lock);
+}
+
 static void *worker(void *arg)
 {
     char key[SETTINGS_KEY_MAX];
     (void)arg;
     while (g_running) {
-        int id = 0, state = 0;
+        int id = 0, state = 0, do_auth = 0;
         long long now = now_ms();
         pthread_mutex_lock(&g_lock);
-        for (int i = 0; i < MAX_JOBS && !id; i++) {
+        if (g_auth.state == A_WAITING && g_auth.next <= now) do_auth = 1;
+        for (int i = 0; !do_auth && i < MAX_JOBS && !id; i++) {
             job_t *j = &g_job[i];
             if (j->used && (j->state == J_ADDING || j->state == J_WAITING) && j->next <= now) {
                 id = j->id;
@@ -550,6 +686,10 @@ static void *worker(void *arg)
             id = 0;
         }
         pthread_mutex_unlock(&g_lock);
+        if (do_auth) {
+            step_auth();
+            continue;
+        }
         if (!id) {
             sleep_ms(250);
             continue;
@@ -563,10 +703,70 @@ static void *worker(void *arg)
 
 /* ---------- API ---------- */
 
+int tb_auth_start(char *err, size_t errn)
+{
+    char *ans = malloc(SMALL_MAX);
+    if (!ans) {
+        snprintf(err, errn, "out of memory");
+        return 0;
+    }
+    tb_device_t dev;
+    int status = 0;
+    int ok = call("GET", "/user/auth/device/start?app=PS5%20Download%20Manager", NULL, NULL, NULL, 0, ans, SMALL_MAX, &status, err, errn) &&
+             tb_parse_device_start(ans, status, &dev, err, errn);
+    free(ans);
+    if (!ok) return 0;
+    long long now = now_ms();
+    pthread_mutex_lock(&g_lock);
+    memset(&g_auth, 0, sizeof(g_auth));
+    g_auth.state = A_WAITING;
+    g_auth.interval = dev.interval;
+    snprintf(g_auth.device_code, sizeof(g_auth.device_code), "%s", dev.device_code);
+    snprintf(g_auth.code, sizeof(g_auth.code), "%s", dev.code);
+    snprintf(g_auth.url, sizeof(g_auth.url), "%s", dev.url);
+    snprintf(g_auth.friendly, sizeof(g_auth.friendly), "%s", dev.friendly);
+    g_auth.next = now + dev.interval * 1000LL;
+    g_auth.until = now + dev.expires_in * 1000LL;
+    pthread_mutex_unlock(&g_lock);
+    memset(&dev, 0, sizeof(dev));
+    log_line("torbox: device link started");
+    return 1;
+}
+
+void tb_auth_cancel(void)
+{
+    pthread_mutex_lock(&g_lock);
+    memset(&g_auth, 0, sizeof(g_auth));
+    pthread_mutex_unlock(&g_lock);
+}
+
+void tb_auth_json(jb_t *b)
+{
+    long long now = now_ms();
+    pthread_mutex_lock(&g_lock);
+    int expired_end = (g_auth.state == A_DONE || g_auth.state == A_FAILED) && (now - g_auth.ended > 15000);
+    if (g_auth.state == A_IDLE || expired_end) {
+        jb_printf(b, "\"torbox_auth\":null");
+    } else {
+        long long left = g_auth.state == A_WAITING ? (g_auth.until - now) / 1000 : 0;
+        jb_printf(b, "\"torbox_auth\":{\"state\":\"%s\",\"code\":", k_auth_state[g_auth.state]);
+        jb_str(b, g_auth.code);
+        jb_printf(b, ",\"url\":");
+        jb_str(b, g_auth.url);
+        jb_printf(b, ",\"friendly\":");
+        jb_str(b, g_auth.friendly);
+        jb_printf(b, ",\"left\":%lld,\"error\":", left > 0 ? left : 0);
+        jb_str(b, g_auth.error);
+        jb_printf(b, "}");
+    }
+    pthread_mutex_unlock(&g_lock);
+}
+
 int tb_init(const char *state_dir)
 {
     pthread_mutex_lock(&g_lock);
     memset(g_job, 0, sizeof(g_job));
+    memset(&g_auth, 0, sizeof(g_auth));
     snprintf(g_file, sizeof(g_file), "%s/torbox.json", state_dir);
     load();
     pthread_mutex_unlock(&g_lock);
@@ -584,6 +784,7 @@ void tb_stop(void)
     g_running = 0;
     pthread_join(g_thread, NULL);
     pthread_mutex_lock(&g_lock);
+    memset(&g_auth, 0, sizeof(g_auth));
     save_locked();
     pthread_mutex_unlock(&g_lock);
 }

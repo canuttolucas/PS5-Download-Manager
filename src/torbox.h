@@ -25,6 +25,12 @@ typedef struct {
     int nfile;
 } tb_torrent_t;
 
+/* A device code authorization session from TorBox (tor.box/link). */
+typedef struct {
+    char device_code[128], code[32], url[384], friendly[128];
+    int interval, expires_in;
+} tb_device_t;
+
 /* Loads state_dir/torbox.json and starts following the magnet links in it. Returns 0 on failure. */
 int tb_init(const char *state_dir);
 
@@ -37,6 +43,15 @@ int tb_add(const char *link, const char *dir, int conns, char *err, size_t errn)
 
 /* Asks TorBox whether key works. Returns 0 with err set. */
 int tb_check_key(const char *key, char *err, size_t errn);
+
+/* Starts a TorBox device code authorization (tor.box/link). Returns 0 with err set. */
+int tb_auth_start(char *err, size_t errn);
+
+/* Cancels any active TorBox device code authorization session. */
+void tb_auth_cancel(void);
+
+/* "torbox_auth":null|{...}, for /api/state (never includes device_code). */
+void tb_auth_json(jb_t *b);
 
 /* Downloads the files ids[0..n) of a torrent that asks which. Returns 0 with err set. */
 int tb_pick(int id, const int *ids, int n, char *err, size_t errn);
@@ -74,5 +89,11 @@ int tb_parse_torrent(const char *obj, tb_torrent_t *t);
 
 /* Reads the answer to a file link. 0 with err set. */
 int tb_parse_link(const char *json, int status, char *out, size_t n, char *err, size_t errn);
+
+/* Reads the answer to GET /user/auth/device/start. Returns 0 with err set. */
+int tb_parse_device_start(const char *json, int status, tb_device_t *out, char *err, size_t errn);
+
+/* Reads the answer to POST /user/auth/device/token. Returns 1 with token set, 0 with *pending=1 to keep polling, or 0 with err set. */
+int tb_parse_device_token(const char *json, int status, char *token, size_t tn, int *pending, char *err, size_t errn);
 
 #endif /* TORBOX_H */

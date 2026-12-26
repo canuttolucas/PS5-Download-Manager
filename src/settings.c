@@ -20,6 +20,7 @@ static char g_fav[FAV_MAX][FS_PATH_MAX];
 static int g_nfav;
 static long long g_limit;
 static char g_key[SETTINGS_KEY_MAX];  /* the TorBox key: saved, never sent to the page */
+static int g_tb_default;              /* 1 when pasted links go through TorBox by default */
 static long long g_support_after;     /* seconds: the support balloon waits until then */
 
 /* secret: the file, with the key; otherwise /api/state, which only says whether there is one */
@@ -36,9 +37,10 @@ static void body_locked(jb_t *b, int secret)
         jb_str(b, g_key);
     }
     if (secret) {
-        jb_printf(b, ",\"support_after\":%lld", g_support_after);
+        jb_printf(b, ",\"torbox_default\":%s,\"support_after\":%lld", (g_key[0] && g_tb_default) ? "true" : "false", g_support_after);
     } else {
-        jb_printf(b, ",\"torbox\":%s", g_key[0] ? "true" : "false");
+        jb_printf(b, ",\"torbox\":%s,\"torbox_default\":%s", g_key[0] ? "true" : "false",
+                  (g_key[0] && g_tb_default) ? "true" : "false");
     }
     jb_printf(b, "}");
 }
@@ -72,6 +74,7 @@ void settings_init(const char *state_dir)
     g_nfav = 0;
     g_limit = 0;
     g_key[0] = 0;
+    g_tb_default = 0;
     g_support_after = 0;
     FILE *f = fopen(g_file, "rb");
     if (f) {
@@ -81,6 +84,7 @@ void settings_init(const char *state_dir)
         g_limit = json_num(buf, "limit", 0);
         if (g_limit < 0) g_limit = 0;
         json_str(buf, "torbox_key", g_key, sizeof(g_key));
+        g_tb_default = g_key[0] && json_bool(buf, "torbox_default", 0);
         g_support_after = json_num(buf, "support_after", 0);
         for (p = json_get(buf, "favorites"); p && g_nfav < FAV_MAX && (p = json_next(p, &item)) != NULL;)
             if (json_str_at(item, g_fav[g_nfav], FS_PATH_MAX)) g_nfav++;
@@ -161,9 +165,28 @@ void settings_set_torbox_key(const char *key)
 {
     pthread_mutex_lock(&g_lock);
     snprintf(g_key, sizeof(g_key), "%s", key);
+    if (!key[0]) g_tb_default = 0;
     save_locked();
     pthread_mutex_unlock(&g_lock);
     log_line("settings: TorBox key %s", key[0] ? "saved" : "removed");
+}
+
+int settings_torbox_default(void)
+{
+    pthread_mutex_lock(&g_lock);
+    int on = g_key[0] && g_tb_default;
+    pthread_mutex_unlock(&g_lock);
+    return on;
+}
+
+void settings_set_torbox_default(int on)
+{
+    pthread_mutex_lock(&g_lock);
+    g_tb_default = (on && g_key[0]) ? 1 : 0;
+    save_locked();
+    int saved = g_tb_default;
+    pthread_mutex_unlock(&g_lock);
+    log_line("settings: TorBox default %s", saved ? "on" : "off");
 }
 
 int settings_support_due(int downloads, long long now)

@@ -138,6 +138,43 @@ static void test_tb_web_link_ok_takes_only_whole_web_links(void)
           "a magnet link, another scheme, or a space is no web link");
 }
 
+static void test_tb_parse_device_start_reads_code_and_urls(void)
+{
+    /* arrange */
+    const char *ans = "{\"success\":true,\"error\":null,\"detail\":\"ok\",\"data\":{"
+                      "\"device_code\":\"dev_abc_123\",\"code\":\"927665\",\"interval\":5,\"expires_in\":600,"
+                      "\"verification_url\":\"https://torbox.app/oauth/device\","
+                      "\"verification_url_complete\":\"https://torbox.app/oauth/device?code=927665\","
+                      "\"friendly_verification_url\":\"https://tor.box/link\"}}";
+    tb_device_t d;
+    char err[192];
+    /* act */
+    int ok = tb_parse_device_start(ans, 200, &d, err, sizeof(err));
+    /* assert */
+    check(ok && !strcmp(d.device_code, "dev_abc_123") && !strcmp(d.code, "927665"), "device code and 6-digit code");
+    check(!strcmp(d.url, "https://torbox.app/oauth/device?code=927665") && !strcmp(d.friendly, "https://tor.box/link"), "verification URLs");
+    check(d.interval == 5 && d.expires_in == 600, "interval and expiry");
+}
+
+static void test_tb_parse_device_token_handles_pending_and_token(void)
+{
+    /* arrange */
+    const char *wait = "{\"success\":false,\"error\":\"DEVICE_CODE_NOT_USED\",\"detail\":\"waiting\",\"data\":null}";
+    const char *done = "{\"success\":true,\"error\":null,\"detail\":\"ok\",\"data\":{\"access_token\":\"tb-key-12345678\"}}";
+    const char *bad = "{\"success\":false,\"error\":\"DEVICE_CODE_EXPIRED\",\"detail\":\"expired\",\"data\":null}";
+    char token[128], err[192];
+    int pending = 0;
+    /* act */
+    int ok_wait = tb_parse_device_token(wait, 400, token, sizeof(token), &pending, err, sizeof(err));
+    int was_pending = pending;
+    int ok_done = tb_parse_device_token(done, 200, token, sizeof(token), &pending, err, sizeof(err));
+    int ok_bad = tb_parse_device_token(bad, 400, token, sizeof(token), &pending, err, sizeof(err));
+    /* assert */
+    check(!ok_wait && was_pending, "DEVICE_CODE_NOT_USED stays pending");
+    check(ok_done && !pending && !strcmp(token, "tb-key-12345678"), "approved returns access_token");
+    check(!ok_bad && !pending && strstr(err, "DEVICE_CODE_EXPIRED"), "expired stops polling with error");
+}
+
 int main(void)
 {
     test_tb_parse_created_cached_and_queued_give_id_or_hash();
@@ -148,6 +185,8 @@ int main(void)
     test_tb_magnet_checks_and_names();
     test_tb_parse_created_web_download_gives_its_id();
     test_tb_web_link_ok_takes_only_whole_web_links();
+    test_tb_parse_device_start_reads_code_and_urls();
+    test_tb_parse_device_token_handles_pending_and_token();
     printf("test_torbox: %d checks, %d failures\n", g_checks, g_failures);
     return g_failures != 0;
 }
