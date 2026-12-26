@@ -175,6 +175,20 @@ static void test_tb_parse_device_token_handles_pending_and_token(void)
     check(!ok_bad && !pending && strstr(err, "DEVICE_CODE_EXPIRED"), "expired stops polling with error");
 }
 
+static void test_tb_normalize_web_link_rewrites_vikingfile_mirror(void)
+{
+    /* arrange */
+    char out[256];
+    /* act */
+    tb_normalize_web_link("https://vik1ngf1le.online/f/zxaJ9MH5Sd", out, sizeof(out));
+    int rewritten = !strcmp(out, "https://vikingfile.com/f/zxaJ9MH5Sd");
+    tb_normalize_web_link("https://1fichier.com/?abc123", out, sizeof(out));
+    int untouched = !strcmp(out, "https://1fichier.com/?abc123");
+    /* assert */
+    check(rewritten, "vik1ngf1le.online is rewritten to vikingfile.com");
+    check(untouched, "other hosts stay unchanged");
+}
+
 int main(void)
 {
     test_tb_parse_created_cached_and_queued_give_id_or_hash();
@@ -187,6 +201,7 @@ int main(void)
     test_tb_web_link_ok_takes_only_whole_web_links();
     test_tb_parse_device_start_reads_code_and_urls();
     test_tb_parse_device_token_handles_pending_and_token();
+    test_tb_normalize_web_link_rewrites_vikingfile_mirror();
     printf("test_torbox: %d checks, %d failures\n", g_checks, g_failures);
     return g_failures != 0;
 }

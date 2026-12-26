@@ -37,9 +37,9 @@ int tb_init(const char *state_dir);
 /* Stops following and saves the list. */
 void tb_stop(void);
 
-/* Sends a magnet link, or a site's link, to TorBox; its files go to dir with conns connections each (0 for
- * automatic, capped at TorBox's 4) when they are ready. Returns its id, or 0 with err set. */
-int tb_add(const char *link, const char *dir, int conns, char *err, size_t errn);
+/* Sends a magnet link, or a site's link (with optional password, never saved), to TorBox; its files go to dir
+ * with conns connections each (0 for automatic, capped at TorBox's 4) when they are ready. Returns its id, or 0 with err set. */
+int tb_add(const char *link, const char *dir, int conns, const char *password, char *err, size_t errn);
 
 /* Asks TorBox whether key works. Returns 0 with err set. */
 int tb_check_key(const char *key, char *err, size_t errn);
@@ -55,6 +55,12 @@ void tb_auth_json(jb_t *b);
 
 /* Downloads the files ids[0..n) of a torrent that asks which. Returns 0 with err set. */
 int tb_pick(int id, const int *ids, int n, char *err, size_t errn);
+
+/* Retries a failed TorBox web download that asked for a password. The password is never saved or logged. Returns 0 with err set. */
+int tb_retry_password(int id, const char *password, char *err, size_t errn);
+
+/* Normalizes known hoster mirrors (e.g. vik1ngf1le.online -> vikingfile.com) for TorBox web downloads. */
+void tb_normalize_web_link(const char *in, char *out, size_t n);
 
 /* Takes a magnet link off the list; it stays in the TorBox account. Returns 0 when it is not there. */
 int tb_remove(int id);

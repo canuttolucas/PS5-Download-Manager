@@ -499,10 +499,13 @@ static void api_torbox(int fd, const char *method, const char *rest, const char 
     static char magnet[4096];
     char err[192] = "", dir[FS_PATH_MAX], key[256] = "";
     if (!rest[0] && !strcmp(method, "POST")) {
+        char pw[256] = "";
         int ok = (json_str(body, "link", magnet, sizeof(magnet)) || json_str(body, "magnet", magnet, sizeof(magnet))) &&
                  json_str(body, "dir", dir, sizeof(dir));
-        respond_result(fd, ok && tb_add(magnet, dir, (int)json_num(body, "connections", 0), err, sizeof(err)), err[0] ? err : "link and dir are required");
+        json_str(body, "password", pw, sizeof(pw));
+        respond_result(fd, ok && tb_add(magnet, dir, (int)json_num(body, "connections", 0), pw, err, sizeof(err)), err[0] ? err : "link and dir are required");
         memset(magnet, 0, sizeof(magnet));
+        memset(pw, 0, sizeof(pw));
     } else if (!strcmp(rest, "/key") && !strcmp(method, "POST")) {
         int ok = json_str(body, "key", key, sizeof(key));
         if (ok && !key[0]) {
@@ -531,6 +534,16 @@ static void api_torbox(int fd, const char *method, const char *rest, const char 
         if (p && *p != '[') p = NULL;
         while (p && n < TB_MAX_FILES && (p = json_next(p, &item)) != NULL) ids[n++] = atoi(item);
         respond_result(fd, tb_pick((int)json_num(body, "id", 0), ids, n, err, sizeof(err)), err);
+    } else if (rest[0] == '/' && !strcmp(method, "POST")) {
+        char *end = NULL, pw[256] = "";
+        int id = (int)strtol(rest + 1, &end, 10);
+        if (id > 0 && end && !strcmp(end, "/password")) {
+            int ok = json_str(body, "password", pw, sizeof(pw)) && tb_retry_password(id, pw, err, sizeof(err));
+            memset(pw, 0, sizeof(pw));
+            respond_result(fd, ok, err[0] ? err : "password is required");
+        } else {
+            respond(fd, 404, "text/plain", NULL, "not found", 9);
+        }
     } else if (rest[0] == '/' && !strcmp(method, "DELETE")) {
         respond_result(fd, tb_remove(atoi(rest + 1)), "no such link");
     } else {

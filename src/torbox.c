@@ -36,7 +36,8 @@ static const char *const k_state[] = { "adding", "waiting", "choose", "failed" }
 typedef struct {
     int used, id, state, torrent_id, tries, conns;
     int web;                     /* a site's link (TorBox's web downloads), not a magnet link */
-    char hash[64], name[256], dir[FS_PATH_MAX], link[MAGNET_MAX], error[192];
+    int need_password;           /* 1 when TorBox asked for a password for this web link */
+    char hash[64], name[256], dir[FS_PATH_MAX], link[MAGNET_MAX], password[256], error[192];
     double progress;
     long long size, speed, next;
     tb_file_t file[TB_MAX_FILES];
@@ -255,6 +256,28 @@ int tb_web_link_ok(const char *link)
     return 1;
 }
 
+static int has_ci(const char *hay, const char *needle)
+{
+    size_t n = strlen(needle);
+    if (!hay || !n) return 0;
+    for (; *hay; hay++)
+        if (!strncasecmp(hay, needle, n)) return 1;
+    return 0;
+}
+
+void tb_normalize_web_link(const char *in, char *out, size_t n)
+{
+    static const char *const prefixes[] = { "https://vik1ngf1le.online/", "http://vik1ngf1le.online/" };
+    for (size_t i = 0; i < sizeof(prefixes) / sizeof(prefixes[0]); i++) {
+        size_t plen = strlen(prefixes[i]);
+        if (!strncasecmp(in, prefixes[i], plen)) {
+            snprintf(out, n, "https://vikingfile.com/%s", in + plen);
+            return;
+        }
+    }
+    snprintf(out, n, "%s", in);
+}
+
 /* The host of a link, for its name until TorBox gives one */
 static void host_of(const char *link, char *out, size_t n)
 {
@@ -432,8 +455,10 @@ static void load(void)
 static void fail_locked(job_t *j, const char *msg)
 {
     j->state = J_FAILED;
+    j->need_password = 0;
     snprintf(j->error, sizeof(j->error), "%s", msg);
     j->link[0] = 0;
+    memset(j->password, 0, sizeof(j->password));
     log_line("torbox %d: failed: %s", j->id, msg);
     save_locked();
 }
@@ -462,25 +487,42 @@ static int add_files(int id, int web, const char *dir, int conns, int torrent_id
 
 static void step_add(int id, const char *key)
 {
-    static char body[MAGNET_MAX + 512], ans[SMALL_MAX], hash[64];
-    char err[192] = "";
-    int status = 0, torrent_id = 0;
+    static char body[MAGNET_MAX + 1024], ans[SMALL_MAX], hash[64];
+    char pw[256] = "", err[192] = "";
+    int status = 0, torrent_id = 0, len = 0, web = 0;
     pthread_mutex_lock(&g_lock);
     job_t *j = find(id);
-    int web = j && j->web;
-    int len = j ? snprintf(body, sizeof(body), "--" BOUNDARY "\r\nContent-Disposition: form-data; name=\"%s\"\r\n\r\n%s\r\n--" BOUNDARY "--\r\n",
-                           web ? "link" : "magnet", j->link)
-                : 0;
+    if (j) {
+        web = j->web;
+        snprintf(pw, sizeof(pw), "%s", j->password);
+        memset(j->password, 0, sizeof(j->password));
+        if (web && pw[0]) {
+            len = snprintf(body, sizeof(body),
+                           "--" BOUNDARY "\r\nContent-Disposition: form-data; name=\"link\"\r\n\r\n%s\r\n"
+                           "--" BOUNDARY "\r\nContent-Disposition: form-data; name=\"password\"\r\n\r\n%s\r\n"
+                           "--" BOUNDARY "--\r\n",
+                           j->link, pw);
+        } else {
+            len = snprintf(body, sizeof(body),
+                           "--" BOUNDARY "\r\nContent-Disposition: form-data; name=\"%s\"\r\n\r\n%s\r\n--" BOUNDARY "--\r\n",
+                           web ? "link" : "magnet", j->link);
+        }
+    }
     pthread_mutex_unlock(&g_lock);
-    if (!j) return;
+    if (!j) {
+        memset(pw, 0, sizeof(pw));
+        return;
+    }
     int answered = call("POST", web ? "/webdl/createwebdownload" : "/torrents/createtorrent", key, "multipart/form-data; boundary=" BOUNDARY, body, (size_t)len, ans,
                         sizeof(ans), &status, err, sizeof(err));
     int ok = answered && tb_parse_created(ans, status, &torrent_id, hash, sizeof(hash), err, sizeof(err));
     memset(body, 0, sizeof(body));
+    memset(pw, 0, sizeof(pw));
     pthread_mutex_lock(&g_lock);
     j = find(id);
     if (j && ok) {
         j->state = J_WAITING;
+        j->need_password = 0;
         j->torrent_id = torrent_id;
         snprintf(j->hash, sizeof(j->hash), "%s", hash);
         j->link[0] = 0;
@@ -490,6 +532,12 @@ static void step_add(int id, const char *key)
         save_locked();
     } else if (j && !answered && ++j->tries < MAX_TRIES) {
         j->next = now_ms() + RETRY_MS;
+    } else if (j && web && has_ci(err, "password")) {
+        j->state = J_FAILED;
+        j->need_password = 1;
+        snprintf(j->error, sizeof(j->error), "%s", err);
+        log_line("torbox %d: password needed", id);
+        save_locked();
     } else if (j) {
         fail_locked(j, err);
     }
@@ -785,11 +833,12 @@ void tb_stop(void)
     pthread_join(g_thread, NULL);
     pthread_mutex_lock(&g_lock);
     memset(&g_auth, 0, sizeof(g_auth));
+    for (int i = 0; i < MAX_JOBS; i++) memset(g_job[i].password, 0, sizeof(g_job[i].password));
     save_locked();
     pthread_mutex_unlock(&g_lock);
 }
 
-int tb_add(const char *link, const char *dir, int conns, char *err, size_t errn)
+int tb_add(const char *link, const char *dir, int conns, const char *password, char *err, size_t errn)
 {
     char resolved[FS_PATH_MAX], key[SETTINGS_KEY_MAX];
     struct stat st;
@@ -826,11 +875,15 @@ int tb_add(const char *link, const char *dir, int conns, char *err, size_t errn)
     j->state = J_ADDING;
     j->conns = conns == DL_CONNS_AUTO ? DL_CONNS_AUTO : (conns > 0 && conns <= DL_MAX_CONNS ? conns : TB_CONNS);
     j->web = web;
-    snprintf(j->link, sizeof(j->link), "%s", link);
     snprintf(j->dir, sizeof(j->dir), "%s", resolved);
     if (web) {
-        if (!http_url_name(link, j->name, sizeof(j->name))) host_of(link, j->name, sizeof(j->name));
+        tb_normalize_web_link(link, j->link, sizeof(j->link));
+        if (strcmp(link, j->link) != 0) log_line("torbox %d: normalized mirror host for TorBox", j->id);
+        if (password && password[0] && strlen(password) < sizeof(j->password))
+            snprintf(j->password, sizeof(j->password), "%s", password);
+        if (!http_url_name(j->link, j->name, sizeof(j->name))) host_of(j->link, j->name, sizeof(j->name));
     } else {
+        snprintf(j->link, sizeof(j->link), "%s", link);
         tb_magnet_name(link, j->name, sizeof(j->name));
     }
     int id = j->id;
@@ -875,11 +928,38 @@ int tb_pick(int id, const int *ids, int n, char *err, size_t errn)
     return added > 0;
 }
 
+int tb_retry_password(int id, const char *password, char *err, size_t errn)
+{
+    if (!password || !password[0] || strlen(password) >= sizeof(g_job[0].password)) {
+        snprintf(err, errn, "password is required");
+        return 0;
+    }
+    pthread_mutex_lock(&g_lock);
+    job_t *j = find(id);
+    int ok = j && j->web && j->state == J_FAILED && j->need_password && j->link[0];
+    if (ok) {
+        snprintf(j->password, sizeof(j->password), "%s", password);
+        j->need_password = 0;
+        j->error[0] = 0;
+        j->tries = 0;
+        j->state = J_ADDING;
+        j->next = now_ms();
+        save_locked();
+    } else {
+        snprintf(err, errn, "this link is not waiting for a password");
+    }
+    pthread_mutex_unlock(&g_lock);
+    if (ok) log_line("torbox %d: retrying with a password", id);
+    return ok;
+}
+
 int tb_remove(int id)
 {
     pthread_mutex_lock(&g_lock);
     job_t *j = find(id);
     if (j) {
+        memset(j->password, 0, sizeof(j->password));
+        j->link[0] = 0;
         j->used = 0;
         save_locked();
     }
@@ -907,8 +987,8 @@ void tb_json(jb_t *b)
         if (!j->used) continue;
         jb_printf(b, "%s{\"id\":%d,\"name\":", first ? "" : ",", j->id);
         jb_str(b, j->name);
-        jb_printf(b, ",\"state\":\"%s\",\"progress\":%.3f,\"size\":%lld,\"speed\":%lld,\"error\":", k_state[j->state], j->progress, j->size,
-                  j->speed);
+        jb_printf(b, ",\"state\":\"%s\",\"progress\":%.3f,\"size\":%lld,\"speed\":%lld,\"need_password\":%s,\"error\":", k_state[j->state], j->progress, j->size,
+                  j->speed, j->need_password ? "true" : "false");
         jb_str(b, j->error);
         jb_printf(b, ",\"files\":[");
         for (int k = 0; j->state == J_CHOOSE && k < j->nfile; k++) {
