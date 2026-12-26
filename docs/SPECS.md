@@ -106,14 +106,16 @@ The site cannot be shown inside our own page: the sites refuse frames, and a pag
 
 A magnet link goes through the user's TorBox account (`torbox.c`, maintainer, 5 Dec), and so does any other link when the user ticks "Use TorBox" under the link box (maintainer, 6 Dec). The box shows only with a key saved; a magnet link ticks it and locks it. TorBox downloads the torrent, or the file of the site, on its servers, and the PS5 downloads the files from TorBox over HTTPS with the usual engine. There is no torrent code in the payload.
 
-1. The user saves a TorBox API key on the page. It is checked with `GET /user/me` and kept in `settings.json`. It is never shown again, never sent to the page, and never logged. Without a key, a magnet link is refused with a message that says what is missing.
+1. The user saves a TorBox API key on the page, or links the account with a device code (`/user/auth/device/start`, then `/user/auth/device/token` is polled until the user approves it at `tor.box/link`). A typed key is checked with `GET /user/me` and kept in `settings.json`. It is never shown again, never sent to the page, and never logged. Without a key, a magnet link is refused with a message that says what is missing.
 2. A pasted `magnet:` link is sent to `POST /torrents/createtorrent` (multipart, field `magnet`); another link to `POST /webdl/createwebdownload` (field `link`). One already in TorBox's cache is ready at once.
 3. Every 5 seconds `GET /torrents/mylist?id=` or `/webdl/mylist?id=` (with `bypass_cache`) gives its progress, which the page shows. It is ready when `download_finished` and `download_present` are true. A torrent TorBox queued comes back without an id: it is looked for by its hash in the list.
 4. One file: it becomes a download. Several: the page asks which, all ticked at first.
 5. Each file is a download whose link is `https://api.torbox.app/v1/api/torrents/requestdl?torrent_id=&file_id=` (or `/webdl/requestdl?web_id=&file_id=`), without the key. At every start, `probe` asks TorBox for the file's link with the key added, as a page link is resolved. The link TorBox gives lasts 3 hours: when a download stops getting bytes, the engine asks for a new one and goes on.
 6. These downloads use the connections picked on the page. TorBox asks download managers for "4 or less" (support article, 5 Dec), but more worked on the PS5, and the engine goes on with the ones it accepts (maintainer, 5 Dec).
 
-Only `api.torbox.app` and the hosts of the file links it gives are asked, and only once a key is saved (maintainer's decision, 5 Dec). Removing a torrent from the page leaves it in the TorBox account. On the PC the API's address can be changed with `PS5DM_TORBOX`, for the mock server.
+Only `api.torbox.app` and the hosts of the file links it gives are asked, and only once a key is saved (maintainer's decision, 5 Dec); the one exception is the device code, asked only when the user presses the link button.
+
+A web link may carry a password, which is never saved or logged. Known mirror hosts are rewritten to the host TorBox knows. When TorBox does not take a web link, the page offers to download it directly. A finished torrent becomes files only after TorBox gives a file link: "not cached yet" is waited for. Removing a torrent from the page leaves it in the TorBox account. On the PC the API's address can be changed with `PS5DM_TORBOX`, for the mock server.
 
 ### Saved links
 
@@ -159,7 +161,7 @@ The tile opens `/start` (`web/start.html`), not the page. Its AppCache manifest 
 - Installing is `sceAppInstUtilInstallByPackage` in our own process, with the rights it needs held only during the call: the system's from firmware 11 on, ShellCore's before. After a refusal the library is started again and tried once more. `/data` is given as `/user/data`, where the installer sees it.
 - One package at a time. A game goes before its own update, and the update before the DLC.
 - "Installed" needs the PS5's word: `sceAppInstUtilGetInstallStatus` says completed, or stays playable with everything copied. When it stops answering, the state is `unknown` and the page says to look at the PS5's notifications.
-- A package being installed, or the folder it is in, cannot be moved, renamed or deleted. The payload never deletes a package on its own.
+- A package being installed, or the folder it is in, cannot be moved, renamed or deleted. The payload deletes a package only after its installation is done, and only when the user turned on auto-delete or ticked it for that installation. Auto-delete and the 3-second auto-install countdown after a download are settings, both off by default.
 - The list survives a restart. A package that was being installed is followed again.
 
 ### Headers of a link
@@ -246,12 +248,15 @@ HTTP on port 8130 (`web.c`). Bodies are JSON. `/api/` answers only the page itse
 | `POST /api/pkg/check` | `{path}`. What the package is (`name`, `title_id`, `kind`, `version`, `size`, `icon`), whether its game is on the PS5 already (`installed`, `installed_version`, from `/user/app/<title ID>` and the extended drives), and the console's `free` and `margin`, for the page to confirm |
 | `GET /api/pkg/icon?path=` | The picture of a package (its `icon0.png` entry), or of a game folder (`sce_sys/icon0.png`), or else of the installed game (`/user/appmeta/<title ID>/icon0.png`). Only in the allowed roots; `404` when there is none. The page adds the size to the address and the browser keeps it a day |
 | `GET /api/pkg/games?dir=` | The folders in `dir` that hold a game or an app: `sce_sys/param.json` or `param.sfo` with a title ID, such as `/data/homebrew/<app>` or a game dump. `games`: `path`, `name`, `title_id`, `version`, `icon` |
-| `POST /api/pkg/install` | `{path}`. Puts a package in line. |
+| `POST /api/pkg/install` | `{path, delete_after?}`. Puts a package in line. |
 | `DELETE /api/pkg/<id>` | Takes one off the list, unless the PS5 is installing it |
 | `POST /api/catch` | `{download}`: open the page of a failed download on the PS5 again and look for the link |
 | `POST /api/catch/pick`, `/cancel` | `{file}`: take one of the files found; stop looking |
 | `POST /api/torbox` | `{link, dir, connections?}`: send a magnet link, or any other link, to TorBox. `400` without a key. |
 | `POST /api/torbox/key` | `{key}`: check the key with TorBox and save it; `""` removes it |
+| `POST /api/torbox/auth/start`, `/auth/cancel` | Link the account with a device code; `/api/state` has it in `torbox_auth` |
+| `POST /api/torbox/default` | `{on}`: pasted links go through TorBox by default |
+| `POST /api/torbox/<id>/password`, `/<id>/direct` | Retry a web link with `{password}`, or download it without TorBox |
 | `POST /api/torbox/pick` | `{id, files: [file ids]}`: download these files of a torrent that asks |
 | `DELETE /api/torbox/<id>` | Take a magnet link off the list. It stays in the TorBox account. |
 | `GET /api/fs/roots` | Mounted roots with free and total space |
@@ -262,7 +267,7 @@ HTTP on port 8130 (`web.c`). Bodies are JSON. `/api/` answers only the page itse
 | `POST /api/fs/delete` | `{paths}`. Starts a job. |
 | `POST /api/fs/extract` | `{path, to, password?, subfolder?, delete?}` (`subfolder` defaults to true). Starts a job; `path` may be any part. The job's `code` says why it failed: `need_password`, `wrong_password`, `missing` (a part), `space`, `damaged`, `unsupported`, `unsafe`, `busy`, `write`, `exists` (without `subfolder`: a name is taken, and `error` is that name). |
 | `POST /api/fs/job/cancel` | Cancel the running job |
-| `POST /api/settings` | `{limit}` in bytes a second, 0 for none. `/api/state` has it in `settings`. |
+| `POST /api/settings` | `{limit}` in bytes a second, 0 for none, `{pkg_auto_delete}` or `{pkg_auto_install}`. `/api/state` has them in `settings`. |
 | `POST /api/support` | `{action}`: `closed` (the user closed the support balloon) or `opened` (the user opened the ways to support from it). `/api/state` has `support`: true while the balloon is due. |
 | `POST /api/update` | Download the newer release now and start it. `400` with `error` `busy` while the console works, or when there is none. `/api/state` has `update`: `current`, `latest`, `available`, `state` (`idle`, `checking`, `downloading`, `launching`, `manual`, `error`), `error`, `loaded`, `total` |
 | `POST /api/favorites` | `{path, on}`. `/api/state` lists them in `settings`. |
