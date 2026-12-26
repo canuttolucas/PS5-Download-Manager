@@ -2420,7 +2420,7 @@ function modal(opts) {
       }, 1000);
     }
     setTimeout(function () {
-      const target = input || $("modal-yes");
+      const target = input || $(opts.focusNo ? "modal-no" : "modal-yes");
       try { target.focus({ preventScroll: true }); } catch (e) { target.focus(); }
       body.scrollTop = 0;
       dlg.scrollTop = 0;
@@ -3085,7 +3085,8 @@ async function loadPkg() {
       items: [freshDone.path],
       yes: t("pkg_delete"),
       no: t("later"),
-      danger: true
+      danger: true,
+      focusNo: true   /* it opens on its own: a stray X press on the TV must not delete */
     }).then(function (ok) { if (ok) startJob("/api/fs/delete", { paths: [freshDone.path] }); });
   }
 }
