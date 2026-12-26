@@ -168,10 +168,11 @@ static void test_tb_parse_device_token_handles_pending_and_token(void)
     int ok_wait = tb_parse_device_token(wait, 400, token, sizeof(token), &pending, err, sizeof(err));
     int was_pending = pending;
     int ok_done = tb_parse_device_token(done, 200, token, sizeof(token), &pending, err, sizeof(err));
+    int got_token = !pending && !strcmp(token, "tb-key-12345678"); /* the next call clears token */
     int ok_bad = tb_parse_device_token(bad, 400, token, sizeof(token), &pending, err, sizeof(err));
     /* assert */
     check(!ok_wait && was_pending, "DEVICE_CODE_NOT_USED stays pending");
-    check(ok_done && !pending && !strcmp(token, "tb-key-12345678"), "approved returns access_token");
+    check(ok_done && got_token, "approved returns access_token");
     check(!ok_bad && !pending && strstr(err, "DEVICE_CODE_EXPIRED"), "expired stops polling with error");
 }
 
