@@ -181,12 +181,20 @@ static void test_tb_normalize_web_link_rewrites_vikingfile_mirror(void)
     char out[256];
     /* act */
     tb_normalize_web_link("https://vik1ngf1le.online/f/zxaJ9MH5Sd", out, sizeof(out));
-    int rewritten = !strcmp(out, "https://vikingfile.com/f/zxaJ9MH5Sd");
-    tb_normalize_web_link("https://1fichier.com/?abc123", out, sizeof(out));
-    int untouched = !strcmp(out, "https://1fichier.com/?abc123");
+    int viki = !strcmp(out, "https://vikingfile.com/f/zxaJ9MH5Sd");
+    tb_normalize_web_link("http://www.vik1ngf1le.online/f/123", out, sizeof(out));
+    int viki_www = !strcmp(out, "https://vikingfile.com/f/123");
+    tb_normalize_web_link("https://alterupload.com/?abc&af=1", out, sizeof(out));
+    int f1 = !strcmp(out, "https://1fichier.com/?abc&af=1");
+    tb_normalize_web_link("https://pixeldrain.net/u/xyz", out, sizeof(out));
+    int pd = !strcmp(out, "https://pixeldrain.com/u/xyz");
+    tb_normalize_web_link("https://mega.nz/file/abc#key", out, sizeof(out));
+    int untouched = !strcmp(out, "https://mega.nz/file/abc#key");
     /* assert */
-    check(rewritten, "vik1ngf1le.online is rewritten to vikingfile.com");
-    check(untouched, "other hosts stay unchanged");
+    check(viki && viki_www, "vik1ngf1le.online is rewritten to vikingfile.com");
+    check(f1, "1fichier mirror is rewritten to 1fichier.com");
+    check(pd, "pixeldrain.net is rewritten to pixeldrain.com");
+    check(untouched, "other hosts keep their URL and fragment");
 }
 
 int main(void)

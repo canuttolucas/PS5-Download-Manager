@@ -37,7 +37,7 @@ typedef struct {
     int used, id, state, torrent_id, tries, conns;
     int web;                     /* a site's link (TorBox's web downloads), not a magnet link */
     int need_password;           /* 1 when TorBox asked for a password for this web link */
-    char hash[64], name[256], dir[FS_PATH_MAX], link[MAGNET_MAX], password[256], error[192];
+    char hash[64], name[256], dir[FS_PATH_MAX], link[MAGNET_MAX], orig_link[MAGNET_MAX], password[256], error[192];
     double progress;
     long long size, speed, next;
     tb_file_t file[TB_MAX_FILES];
@@ -267,12 +267,44 @@ static int has_ci(const char *hay, const char *needle)
 
 void tb_normalize_web_link(const char *in, char *out, size_t n)
 {
-    static const char *const prefixes[] = { "https://vik1ngf1le.online/", "http://vik1ngf1le.online/" };
-    for (size_t i = 0; i < sizeof(prefixes) / sizeof(prefixes[0]); i++) {
-        size_t plen = strlen(prefixes[i]);
-        if (!strncasecmp(in, prefixes[i], plen)) {
-            snprintf(out, n, "https://vikingfile.com/%s", in + plen);
-            return;
+    static const struct {
+        const char *alias, *canon;
+    } k_mirrors[] = {
+        { "vik1ngf1le.online", "vikingfile.com" },
+        { "vik1ngfile.online", "vikingfile.com" },
+        { "vik1ngf1le.site",   "vikingfile.com" },
+        { "vikingfile.com",    "vikingfile.com" },
+        { "alterupload.com",   "1fichier.com" },
+        { "desfichiers.com",   "1fichier.com" },
+        { "desfichiers.net",   "1fichier.com" },
+        { "dfichiers.com",     "1fichier.com" },
+        { "cjoint.net",        "1fichier.com" },
+        { "mesfichiers.org",   "1fichier.com" },
+        { "piecejointe.net",   "1fichier.com" },
+        { "pjointe.com",       "1fichier.com" },
+        { "tenvoi.com",        "1fichier.com" },
+        { "dl4free.com",       "1fichier.com" },
+        { "megadl.fr",         "1fichier.com" },
+        { "1fichier.com",      "1fichier.com" },
+        { "pixeldrain.net",    "pixeldrain.com" },
+    };
+    const char *s = !strncasecmp(in, "https://", 8) ? in + 8 : !strncasecmp(in, "http://", 7) ? in + 7 : NULL;
+    if (!s) {
+        snprintf(out, n, "%s", in);
+        return;
+    }
+    if (!strncasecmp(s, "www.", 4)) s += 4;
+    size_t hlen = strcspn(s, "/?#");
+    char host[128];
+    if (hlen > 0 && hlen < sizeof(host)) {
+        for (size_t i = 0; i < hlen; i++) host[i] = (char)tolower((unsigned char)s[i]);
+        host[hlen] = 0;
+        for (size_t i = 0; i < sizeof(k_mirrors) / sizeof(k_mirrors[0]); i++) {
+            if (!strcmp(host, k_mirrors[i].alias)) {
+                const char *rest = s + hlen;
+                snprintf(out, n, "https://%s%s", k_mirrors[i].canon, rest);
+                return;
+            }
         }
     }
     snprintf(out, n, "%s", in);
@@ -632,6 +664,7 @@ static void step_follow(int id, const char *key)
     pthread_mutex_lock(&g_lock);
     j = find(id);
     if (j && added) {
+        memset(j->orig_link, 0, sizeof(j->orig_link));
         j->used = 0;
         save_locked();
     } else if (j) {
@@ -833,7 +866,10 @@ void tb_stop(void)
     pthread_join(g_thread, NULL);
     pthread_mutex_lock(&g_lock);
     memset(&g_auth, 0, sizeof(g_auth));
-    for (int i = 0; i < MAX_JOBS; i++) memset(g_job[i].password, 0, sizeof(g_job[i].password));
+    for (int i = 0; i < MAX_JOBS; i++) {
+        memset(g_job[i].password, 0, sizeof(g_job[i].password));
+        memset(g_job[i].orig_link, 0, sizeof(g_job[i].orig_link));
+    }
     save_locked();
     pthread_mutex_unlock(&g_lock);
 }
@@ -877,6 +913,7 @@ int tb_add(const char *link, const char *dir, int conns, const char *password, c
     j->web = web;
     snprintf(j->dir, sizeof(j->dir), "%s", resolved);
     if (web) {
+        snprintf(j->orig_link, sizeof(j->orig_link), "%s", link);
         tb_normalize_web_link(link, j->link, sizeof(j->link));
         if (strcmp(link, j->link) != 0) log_line("torbox %d: normalized mirror host for TorBox", j->id);
         if (password && password[0] && strlen(password) < sizeof(j->password))
@@ -921,6 +958,7 @@ int tb_pick(int id, const int *ids, int n, char *err, size_t errn)
     pthread_mutex_lock(&g_lock);
     j = find(id);
     if (j && added) {
+        memset(j->orig_link, 0, sizeof(j->orig_link));
         j->used = 0;
         save_locked();
     }
@@ -953,6 +991,48 @@ int tb_retry_password(int id, const char *password, char *err, size_t errn)
     return ok;
 }
 
+int tb_fallback_direct(int id, char *err, size_t errn)
+{
+    char *url = malloc(MAGNET_MAX);
+    char dir[FS_PATH_MAX];
+    int conns = 0;
+    if (!url) {
+        snprintf(err, errn, "out of memory");
+        return 0;
+    }
+    pthread_mutex_lock(&g_lock);
+    job_t *j = find(id);
+    int ok = j && j->web && j->state == J_FAILED && j->orig_link[0];
+    if (ok) {
+        snprintf(url, MAGNET_MAX, "%s", j->orig_link);
+        snprintf(dir, sizeof(dir), "%s", j->dir);
+        conns = j->conns;
+    } else {
+        snprintf(err, errn, "this link cannot be moved to a direct download");
+    }
+    pthread_mutex_unlock(&g_lock);
+    if (!ok) {
+        free(url);
+        return 0;
+    }
+    int dl_id = dl_add(url, dir, NULL, conns == DL_CONNS_AUTO ? DL_CONNS_AUTO : (conns > 0 ? conns : TB_CONNS), 1, NULL, err, errn);
+    memset(url, 0, MAGNET_MAX);
+    free(url);
+    if (!dl_id) return 0;
+    pthread_mutex_lock(&g_lock);
+    j = find(id);
+    if (j) {
+        memset(j->password, 0, sizeof(j->password));
+        j->link[0] = 0;
+        j->orig_link[0] = 0;
+        j->used = 0;
+        save_locked();
+    }
+    pthread_mutex_unlock(&g_lock);
+    log_line("torbox %d: moved to direct download %d", id, dl_id);
+    return 1;
+}
+
 int tb_remove(int id)
 {
     pthread_mutex_lock(&g_lock);
@@ -960,6 +1040,7 @@ int tb_remove(int id)
     if (j) {
         memset(j->password, 0, sizeof(j->password));
         j->link[0] = 0;
+        j->orig_link[0] = 0;
         j->used = 0;
         save_locked();
     }
@@ -987,8 +1068,9 @@ void tb_json(jb_t *b)
         if (!j->used) continue;
         jb_printf(b, "%s{\"id\":%d,\"name\":", first ? "" : ",", j->id);
         jb_str(b, j->name);
-        jb_printf(b, ",\"state\":\"%s\",\"progress\":%.3f,\"size\":%lld,\"speed\":%lld,\"need_password\":%s,\"error\":", k_state[j->state], j->progress, j->size,
-                  j->speed, j->need_password ? "true" : "false");
+        jb_printf(b, ",\"state\":\"%s\",\"progress\":%.3f,\"size\":%lld,\"speed\":%lld,\"need_password\":%s,\"can_direct\":%s,\"error\":",
+                  k_state[j->state], j->progress, j->size, j->speed, j->need_password ? "true" : "false",
+                  (j->web && j->state == J_FAILED && j->orig_link[0]) ? "true" : "false");
         jb_str(b, j->error);
         jb_printf(b, ",\"files\":[");
         for (int k = 0; j->state == J_CHOOSE && k < j->nfile; k++) {

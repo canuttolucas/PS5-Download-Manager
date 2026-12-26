@@ -59,6 +59,9 @@ int tb_pick(int id, const int *ids, int n, char *err, size_t errn);
 /* Retries a failed TorBox web download that asked for a password. The password is never saved or logged. Returns 0 with err set. */
 int tb_retry_password(int id, const char *password, char *err, size_t errn);
 
+/* Moves a failed TorBox web download to a direct download without TorBox. Returns 0 with err set. */
+int tb_fallback_direct(int id, char *err, size_t errn);
+
 /* Normalizes known hoster mirrors (e.g. vik1ngf1le.online -> vikingfile.com) for TorBox web downloads. */
 void tb_normalize_web_link(const char *in, char *out, size_t n);
 

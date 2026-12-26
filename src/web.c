@@ -541,6 +541,8 @@ static void api_torbox(int fd, const char *method, const char *rest, const char 
             int ok = json_str(body, "password", pw, sizeof(pw)) && tb_retry_password(id, pw, err, sizeof(err));
             memset(pw, 0, sizeof(pw));
             respond_result(fd, ok, err[0] ? err : "password is required");
+        } else if (id > 0 && end && !strcmp(end, "/direct")) {
+            respond_result(fd, tb_fallback_direct(id, err, sizeof(err)), err);
         } else {
             respond(fd, 404, "text/plain", NULL, "not found", 9);
         }
