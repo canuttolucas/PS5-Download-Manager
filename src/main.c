@@ -153,8 +153,8 @@ static void log_system_and_elevate(void)
 #endif
 }
 
-/* The console is told that it is in use for as long as the payload runs: in rest mode the page cannot
- * be reached, and a long download would stop */
+/* While there is work, the console is told that it is in use: it would go to rest mode by itself in
+ * the middle of a long download */
 static void keep_awake(void)
 {
 #ifdef __PROSPERO__
@@ -272,7 +272,7 @@ int main(void)
         /* A loop that ticks every 250 ms going silent for seconds means the console slept */
         if (now - last > GAP_MS) log_line("main: the loop stood still for %lld ms (rest mode?)", now - last);
         last = now;
-        if (now - awake >= AWAKE_MS) {
+        if (now - awake >= AWAKE_MS && console_busy()) {
             awake = now;
             keep_awake();
         }

@@ -174,7 +174,7 @@ The tile opens `/start` (`web/start.html`), not the page. Its AppCache manifest 
 ### Speed limit and staying awake
 
 - All connections take turns on one clock, so the limit holds for their sum. It can change while a download runs.
-- For as long as the payload runs, idle or not (this fork), every 25 s the payload calls `sceSystemServicePowerTick` and `sceShellCoreUtilResetAutoPowerDownTimer`. What they return is in the log once. Both exist and returned 0 on the console (13.60, 2 Dec); whether they hold rest mode off was not seen yet.
+- While there is work, every 25 s the payload calls `sceSystemServicePowerTick` and `sceShellCoreUtilResetAutoPowerDownTimer`. What they return is in the log once. Both exist and returned 0 on the console (13.60, 2 Dec); whether they hold rest mode off was not seen yet.
 
 ### Files on disk
 
