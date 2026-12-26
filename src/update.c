@@ -20,7 +20,7 @@
 
 #include <mbedtls/sha256.h>
 
-#define RELEASE_API   "https://api.github.com/repos/jpemendonca/PS5-Download-Manager/releases/latest"
+#define RELEASE_API   "https://api.github.com/repos/canuttolucas/PS5-Download-Manager/releases/latest"
 #define ASSET_NAME    "PS5-Download-Manager.elf"
 #define VERSION_FILE  "version.txt"
 #define ELFLDR_PORT   9021
