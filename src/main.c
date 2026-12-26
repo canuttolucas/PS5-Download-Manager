@@ -241,6 +241,7 @@ int main(void)
     log_step("starting downloads");
     fs_set_busy_check(busy_path);
     fs_set_changed(path_changed);
+    pkg_set_changed(path_changed);
     settings_init(STATE_DIR);
     history_init(STATE_DIR);
     saved_init(STATE_DIR);

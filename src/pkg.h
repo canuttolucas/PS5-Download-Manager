@@ -35,8 +35,11 @@ void pkg_games_json(const char *dir, jb_t *b);
  * page to confirm. Returns 0 with err set. */
 int pkg_check(const char *path, jb_t *b, char *err, size_t errn);
 
-/* Queues a package for the PS5's own installer. Returns 0 with err set. */
-int pkg_install(const char *path, char *err, size_t errn);
+/* Queues a package for the PS5's own installer. delete_after=1 removes the file after completion. Returns 0 with err set. */
+int pkg_install(const char *path, int delete_after, char *err, size_t errn);
+
+/* Called after a package file is deleted on completion (same callback as fs_set_changed). */
+void pkg_set_changed(void (*fn)(const char *from, const char *to));
 
 /* Looks for packages on the drives, in the background. */
 void pkg_scan(void);

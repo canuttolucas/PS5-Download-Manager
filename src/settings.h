@@ -37,6 +37,12 @@ int settings_torbox_default(void);
 /* Changes and saves whether pasted links use TorBox by default. */
 void settings_set_torbox_default(int on);
 
+/* 1 when PKG files should default to auto-delete after installation completes. */
+int settings_pkg_auto_delete(void);
+
+/* Changes and saves whether PKG files default to auto-delete after installation. */
+void settings_set_pkg_auto_delete(int on);
+
 /* 1 when the page should ask for support: after `downloads` finished downloads, and not before the date last set. now in seconds. */
 int settings_support_due(int downloads, long long now);
 

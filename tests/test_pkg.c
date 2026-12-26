@@ -133,7 +133,7 @@ static void test_pkg_read_tells_games_updates_and_dlc(void)
         fclose(f);
     }
     check(!pkg_read(p, &i, err, sizeof(err)) && err[0], "a web page saved as .pkg is refused");
-    check(!pkg_install("/etc/passwd", err, sizeof(err)), "a file outside the drives is refused");
+    check(!pkg_install("/etc/passwd", 0, err, sizeof(err)), "a file outside the drives is refused");
     unlink(p);
 }
 
@@ -151,8 +151,8 @@ static void test_pkg_install_game_goes_before_its_update(void)
     for (int i = 0; i < 100 && says(pkg_json, "\"scanning\":true"); i++) sleep_ms(20);
     check(says(pkg_json, "game.pkg") && says(pkg_json, "The Update"), "the scan finds the packages");
     pkg_stop();
-    int ok = pkg_install(update, err, sizeof(err)) && pkg_install(game, err, sizeof(err));
-    check(ok && !pkg_install(game, err, sizeof(err)), "a package is queued once");
+    int ok = pkg_install(update, 0, err, sizeof(err)) && pkg_install(game, 0, err, sizeof(err));
+    check(ok && !pkg_install(game, 0, err, sizeof(err)), "a package is queued once");
     pkg_init(g_root);
     check(pkg_busy_path(game) && pkg_busy_path(g_root) && !pkg_busy_path("/elsewhere"), "what is being installed stays where it is");
     int game_first = 0;
@@ -211,7 +211,7 @@ static void test_pkg_install_bigger_than_free_space_refused(void)
     int sparse = truncate(big, 8LL << 40) == 0;
     pkg_init(g_root);
     /* act */
-    int queued = pkg_install(big, err, sizeof(err));
+    int queued = pkg_install(big, 0, err, sizeof(err));
     /* assert */
     check(sparse && !queued && strstr(err, "not enough space"), "a package larger than the free space is not queued");
     check(says(pkg_json, "\"free\":") && !says(pkg_json, "\"free\":-1"), "the free space is told to the page");

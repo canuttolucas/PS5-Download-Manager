@@ -464,7 +464,7 @@ static void api_pkg(int fd, const char *method, const char *rest, const char *bo
     } else if (strcmp(method, "POST") != 0) {
         respond(fd, 400, "text/plain", NULL, "use POST", 8);
     } else if (!strcmp(rest, "install")) {
-        int ok = json_str(body, "path", path, sizeof(path)) && pkg_install(path, err, sizeof(err));
+        int ok = json_str(body, "path", path, sizeof(path)) && pkg_install(path, json_bool(body, "delete_after", 0), err, sizeof(err));
         respond_result(fd, ok, err[0] ? err : "path is required");
     } else if (!strcmp(rest, "check")) {
         jb_t b;
@@ -689,9 +689,11 @@ static void handle(int fd)
     } else if (!strncmp(target, "/api/fs/", 8)) {
         api_fs(fd, method, target + 8, query, body);
     } else if (!strcmp(target, "/api/settings") && !strcmp(method, "POST")) {
-        int ok = json_get(body, "limit") != NULL;
-        if (ok) settings_set_limit(json_num(body, "limit", 0));
-        respond_result(fd, ok, "limit is required");
+        int has_limit = json_get(body, "limit") != NULL;
+        int has_del = json_get(body, "pkg_auto_delete") != NULL;
+        if (has_limit) settings_set_limit(json_num(body, "limit", 0));
+        if (has_del) settings_set_pkg_auto_delete(json_bool(body, "pkg_auto_delete", 0));
+        respond_result(fd, has_limit || has_del, "setting is required");
     } else if (!strcmp(target, "/api/support") && !strcmp(method, "POST")) {
         char action[16] = "";
         json_str(body, "action", action, sizeof(action));

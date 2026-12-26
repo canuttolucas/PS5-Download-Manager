@@ -5,6 +5,7 @@
 #include "util.h"
 
 #include <dirent.h>
+#include <errno.h>
 #include <pthread.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -13,6 +14,7 @@
 #include <strings.h>
 #include <sys/stat.h>
 #include <time.h>
+#include <unistd.h>
 
 #ifdef __PROSPERO__
 #include <dlfcn.h>
@@ -48,6 +50,7 @@ typedef struct {
     char error[192];
     int silent;                  /* polls in a row without an answer */
     long long playable;          /* since when, 0 for not yet */
+    int delete_after, deleted;   /* remove the file after P_DONE */
 } job_t;
 
 typedef struct {
@@ -70,6 +73,12 @@ static volatile int g_scanning, g_scanned, g_running;
 static char g_file[FS_PATH_MAX + 32], g_dir[FS_PATH_MAX];
 static pthread_t g_thread, g_scan_thread;
 static int g_has_scan;
+static void (*g_changed)(const char *from, const char *to);
+
+void pkg_set_changed(void (*fn)(const char *from, const char *to))
+{
+    g_changed = fn;
+}
 
 /* ---------- what a package says about itself ---------- */
 
@@ -572,7 +581,8 @@ static void jobs_json(jb_t *b, int newest_first)
         const job_t *j = &g_jobs[newest_first ? g_n - 1 - i : i];
         jb_printf(b, "%s{\"id\":%d,\"state\":\"%s\",", i ? "," : "", j->id, k_state[j->state]);
         info_json(b, j->path, &j->info);
-        jb_printf(b, ",\"time\":%lld,\"got\":%lld,\"total\":%lld,\"code\":%lld,\"error\":", j->time, j->got, j->total, (long long)j->code);
+        jb_printf(b, ",\"time\":%lld,\"got\":%lld,\"total\":%lld,\"code\":%lld,\"delete_after\":%s,\"deleted\":%s,\"error\":", j->time, j->got,
+                  j->total, (long long)j->code, j->delete_after ? "true" : "false", j->deleted ? "true" : "false");
         jb_str(b, j->error);
         jb_printf(b, "}");
     }
@@ -619,6 +629,8 @@ static void load_locked(void)
             j->got = json_num(item, "got", 0);
             j->total = json_num(item, "total", 0);
             j->code = (unsigned)json_num(item, "code", 0);
+            j->delete_after = json_bool(item, "delete_after", 0);
+            j->deleted = json_bool(item, "deleted", 0);
             json_str(item, "error", j->error, sizeof(j->error));
             json_str(item, "state", v, sizeof(v));
             for (int k = 0; k < P_COUNT; k++)
@@ -710,6 +722,8 @@ static void follow(const job_t *copy)
 {
     static char said[17];
     progress_t p;
+    char del_path[FS_PATH_MAX] = "";
+    int del_id = 0;
     int err = installer_poll(copy->info.content_id, &p);
     if (!err && strcmp(said, p.status)) {
         snprintf(said, sizeof(said), "%s", p.status);
@@ -731,10 +745,36 @@ static void follow(const job_t *copy)
         int played = !strcmp(p.status, "playable") && p.total > 0 && p.got >= p.total;
         if (!played) j->playable = 0;
         else if (!j->playable) j->playable = now_ms();
-        if (p.error || !strcmp(p.status, "error")) finish_locked(j, P_FAILED, why(p.error), p.error);
-        else if (!strcmp(p.status, "completed") || (j->playable && now_ms() - j->playable >= PLAYABLE_MS)) finish_locked(j, P_DONE, "", 0);
+        if (p.error || !strcmp(p.status, "error")) {
+            finish_locked(j, P_FAILED, why(p.error), p.error);
+        } else if (!strcmp(p.status, "completed") || (j->playable && now_ms() - j->playable >= PLAYABLE_MS)) {
+            finish_locked(j, P_DONE, "", 0);
+            if (j->delete_after) {
+                snprintf(del_path, sizeof(del_path), "%s", j->path);
+                del_id = j->id;
+            }
+        }
     }
     pthread_mutex_unlock(&g_lock);
+    if (del_path[0]) {
+        char real[FS_PATH_MAX];
+        struct stat st;
+        if (fs_resolve(del_path, real, sizeof(real)) && stat(real, &st) == 0 && S_ISREG(st.st_mode)) {
+            if (unlink(real) == 0) {
+                pthread_mutex_lock(&g_lock);
+                job_t *dj = find_locked(del_id);
+                if (dj) {
+                    dj->deleted = 1;
+                    save_locked();
+                }
+                pthread_mutex_unlock(&g_lock);
+                log_line("pkg: deleted %s after install", strrchr(real, '/') + 1);
+                if (g_changed) g_changed(real, NULL);
+            } else {
+                log_line("pkg: could not delete %s after install (%s)", strrchr(del_path, '/') + 1, strerror(errno));
+            }
+        }
+    }
 }
 
 static void *worker(void *arg)
@@ -805,7 +845,7 @@ int pkg_check(const char *path, jb_t *b, char *err, size_t errn)
     return 1;
 }
 
-int pkg_install(const char *path, char *err, size_t errn)
+int pkg_install(const char *path, int delete_after, char *err, size_t errn)
 {
     char real[FS_PATH_MAX];
     pkg_info_t info;
@@ -839,7 +879,9 @@ int pkg_install(const char *path, char *err, size_t errn)
         snprintf(j->path, sizeof(j->path), "%s", real);
         j->info = info;
         j->time = (long long)time(NULL);
-        log_line("pkg: queued %s (%s, %s, %lld bytes)", file_name(j), info.kind, info.content_id, info.size);
+        j->delete_after = delete_after ? 1 : 0;
+        log_line("pkg: queued %s (%s, %s, %lld bytes%s)", file_name(j), info.kind, info.content_id, info.size,
+                 j->delete_after ? ", delete after" : "");
         save_locked();
     } else {
         snprintf(err, errn, there ? "this package is already being installed" : "the list is full");

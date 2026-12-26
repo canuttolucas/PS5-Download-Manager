@@ -534,6 +534,14 @@ header, .bar-actions { background: var(--bg-deep); }
 .upd-toast, .bar-actions, #job { top: 102px; }
 .head-inner { grid-template-columns: minmax(0,1fr) auto auto; }
 .theme { display: flex; align-items: center; gap: 6px; font-size: .8em; color: var(--ink-dim); }
+.brand-controls { display: flex; align-items: center; gap: 8px; }
+.gear-btn {
+  display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 26px; padding: 0;
+  border-radius: 8px; border: 1px solid var(--line); background: rgba(255, 255, 255, .06);
+  color: var(--ink-dim); cursor: pointer;
+}
+.gear-btn:hover { color: var(--ink); border-color: rgba(56, 189, 248, .45); background: rgba(56, 189, 248, .12); }
+.gear-btn svg { width: 15px; height: 15px; display: block; }
 #theme { font: inherit; font-weight: 700; padding: 4px; color: var(--ps-cyan); background: var(--surface); border-radius: var(--radius); min-width: 0; width: auto; cursor: pointer; }
 .card, .btn, nav, nav button, .list, .roots .root-btn, .bar-actions { border-radius: var(--radius); }
 .card { border-top: 2px solid var(--ps-cyan); box-shadow: none; }
@@ -855,15 +863,20 @@ main #page-fs { max-width: none; min-height: 70vh; padding-bottom: 24px; }
       <img class="logo" alt="" src="data:image/png;base64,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">
       <div class="title-wrap">
         <h1>PS5 Download Manager<span class="ver" id="ver"></span></h1>
-        <label class="theme"><span data-t="theme"></span>
-          <select id="theme">
-            <option value="horizonte">Horizonte</option>
-            <option value="electric">Electric</option>
-            <option value="cartucho">Cartucho</option><option value="sky">Sky</option>
-            <option value="akira">Akira</option><option value="arcade">Arcade</option>
-            <option value="neko">Neko</option><option value="turbo">Turbo</option>
-          </select>
-        </label>
+        <div class="brand-controls">
+          <label class="theme"><span data-t="theme"></span>
+            <select id="theme">
+              <option value="horizonte">Horizonte</option>
+              <option value="electric">Electric</option>
+              <option value="cartucho">Cartucho</option><option value="sky">Sky</option>
+              <option value="akira">Akira</option><option value="arcade">Arcade</option>
+              <option value="neko">Neko</option><option value="turbo">Turbo</option>
+            </select>
+          </label>
+          <button id="quick-settings" class="gear-btn" type="button" aria-label="Settings">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h.01a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+          </button>
+        </div>
       </div>
     </div>
 
@@ -1138,6 +1151,7 @@ const I18N = {
     pkg_no_room: "It does not fit on the PS5: it needs {need} and there are {free} free. Free up {short} to install it.",
     pkg_can_delete: "Installed. You can now delete the PKG to free {size}.",
     pkg_ready_t: "Download complete", pkg_ready_text: "\"{name}\" is ready. Install it now?", pkg_install_now: "Install now", later: "Later",
+    quick_settings: "Settings", pkg_auto_del: "Auto-delete PKG after installation", pkg_auto_del_hint: "Permanently deletes the .pkg file once the PS5 confirms installation completed. There is no recycle bin.", pkg_del_after: "Delete the PKG after installing (frees {size})", pkg_deleted_done: "Installed · PKG deleted",
     no_space: "Not enough space: it needs {need} and this drive has {free} free. Free up space, or choose an external drive.",
     pkg_e_refused: "The PS5 refused it. This same game or update may already be there, or an earlier installation is still finishing.",
     pkg_e_installer: "The PS5's installer refused it (code {code}).",
@@ -1243,6 +1257,7 @@ const I18N = {
     pkg_no_room: "Não cabe no PS5: precisa de {need} e há {free} livres. Libere {short} para instalar.",
     pkg_can_delete: "Instalado. Agora você pode excluir o PKG para liberar {size}.",
     pkg_ready_t: "Download concluído", pkg_ready_text: "\"{name}\" terminou de baixar. Deseja instalar agora?", pkg_install_now: "Instalar agora", later: "Depois",
+    quick_settings: "Configurações", pkg_auto_del: "Autoexcluir PKG após a instalação", pkg_auto_del_hint: "Exclui permanentemente o arquivo .pkg assim que o PS5 confirmar a instalação concluída. Não há lixeira.", pkg_del_after: "Excluir o PKG após instalar (libera {size})", pkg_deleted_done: "Instalado · PKG excluído",
     no_space: "Sem espaço: precisa de {need} e esse disco tem {free} livres. Libere espaço ou escolha um HD externo.",
     pkg_e_refused: "O PS5 recusou. Este mesmo jogo ou atualização já pode estar lá, ou uma instalação anterior ainda está terminando.",
     pkg_e_installer: "O instalador do PS5 recusou (código {code}).",
@@ -1348,6 +1363,7 @@ const I18N = {
     pkg_no_room: "No cabe en la PS5: necesita {need} y hay {free} libres. Libera {short} para instalarlo.",
     pkg_can_delete: "Instalado. Ya puedes borrar el PKG para liberar {size}.",
     pkg_ready_t: "Descarga completada", pkg_ready_text: "\"{name}\" está listo. ¿Instalarlo ahora?", pkg_install_now: "Instalar ahora", later: "Más tarde",
+    quick_settings: "Ajustes", pkg_auto_del: "Eliminar PKG automáticamente tras instalar", pkg_auto_del_hint: "Elimina permanentemente el archivo .pkg cuando la PS5 confirme la instalación. No hay papelera.", pkg_del_after: "Eliminar el PKG tras instalar (libera {size})", pkg_deleted_done: "Instalado · PKG eliminado",
     no_space: "No hay espacio: necesita {need} y este disco tiene {free} libres. Libera espacio o elige un disco externo.",
     pkg_e_refused: "La PS5 lo rechazó. Puede que este juego o actualización ya esté, o que una instalación anterior aún esté terminando.",
     pkg_e_installer: "El instalador de la PS5 lo rechazó (código {code}).",
@@ -1453,6 +1469,7 @@ const I18N = {
     pkg_no_room: "Il ne tient pas sur la PS5 : il faut {need} et il y a {free} libres. Libérez {short} pour l'installer.",
     pkg_can_delete: "Installé. Vous pouvez maintenant supprimer le PKG pour libérer {size}.",
     pkg_ready_t: "Téléchargement terminé", pkg_ready_text: "« {name} » est prêt. L'installer maintenant ?", pkg_install_now: "Installer maintenant", later: "Plus tard",
+    quick_settings: "Paramètres", pkg_auto_del: "Supprimer le PKG après l'installation", pkg_auto_del_hint: "Supprime définitivement le fichier .pkg dès que la PS5 confirme la fin de l'installation. Il n'y a pas de corbeille.", pkg_del_after: "Supprimer le PKG après installation (libère {size})", pkg_deleted_done: "Installé · PKG supprimé",
     no_space: "Pas assez d'espace : il faut {need} et ce disque a {free} libres. Libérez de l'espace ou choisissez un disque externe.",
     pkg_e_refused: "La PS5 l'a refusé. Ce jeu ou cette mise à jour est peut-être déjà là, ou une installation précédente se termine encore.",
     pkg_e_installer: "L'installateur de la PS5 l'a refusé (code {code}).",
@@ -1558,6 +1575,7 @@ const I18N = {
     pkg_no_room: "Passt nicht auf die PS5: braucht {need}, frei sind {free}. Gib {short} frei, um es zu installieren.",
     pkg_can_delete: "Installiert. Du kannst das PKG jetzt löschen und {size} freigeben.",
     pkg_ready_t: "Download abgeschlossen", pkg_ready_text: "\"{name}\" ist fertig. Jetzt installieren?", pkg_install_now: "Jetzt installieren", later: "Später",
+    quick_settings: "Einstellungen", pkg_auto_del: "PKG nach der Installation automatisch löschen", pkg_auto_del_hint: "Löscht die .pkg-Datei dauerhaft, sobald die PS5 die Installation bestätigt. Es gibt keinen Papierkorb.", pkg_del_after: "PKG nach der Installation löschen (gibt {size} frei)", pkg_deleted_done: "Installiert · PKG gelöscht",
     no_space: "Nicht genug Platz: braucht {need}, auf diesem Laufwerk sind {free} frei. Schaffe Platz oder wähle ein externes Laufwerk.",
     pkg_e_refused: "Die PS5 hat es abgelehnt. Vielleicht ist dieses Spiel oder Update schon da, oder eine frühere Installation läuft noch.",
     pkg_e_installer: "Der Installer der PS5 hat es abgelehnt (Code {code}).",
@@ -1663,6 +1681,7 @@ const I18N = {
     pkg_no_room: "Не помещается на PS5: нужно {need}, свободно {free}. Освободите {short}, чтобы установить.",
     pkg_can_delete: "Установлено. Теперь можно удалить PKG и освободить {size}.",
     pkg_ready_t: "Загрузка завершена", pkg_ready_text: "«{name}» загружен. Установить сейчас?", pkg_install_now: "Установить сейчас", later: "Позже",
+    quick_settings: "Настройки", pkg_auto_del: "Автоудалять PKG после установки", pkg_auto_del_hint: "Безвозвратно удаляет файл .pkg после подтверждения установки на PS5. Корзины нет.", pkg_del_after: "Удалить PKG после установки (освободит {size})", pkg_deleted_done: "Установлено · PKG удалён",
     no_space: "Недостаточно места: нужно {need}, на этом диске свободно {free}. Освободите место или выберите внешний диск.",
     pkg_e_refused: "PS5 отказалась. Возможно, эта игра или обновление уже есть, или предыдущая установка ещё завершается.",
     pkg_e_installer: "Установщик PS5 отказал (код {code}).",
@@ -1768,6 +1787,7 @@ const I18N = {
     pkg_no_room: "PS5 に入りません: 必要 {need}、空き {free}。インストールするには {short} 空けてください。",
     pkg_can_delete: "インストールしました。PKG を削除すると {size} 空きます。",
     pkg_ready_t: "ダウンロード完了", pkg_ready_text: "「{name}」の準備ができました。今すぐインストールしますか？", pkg_install_now: "今すぐインストール", later: "あとで",
+    quick_settings: "設定", pkg_auto_del: "インストール後に PKG を自動削除", pkg_auto_del_hint: "PS5 でインストール完了が確認されると .pkg ファイルを完全に削除します。ごみ箱はありません。", pkg_del_after: "インストール後に PKG を削除（{size} 空きます）", pkg_deleted_done: "インストール済み · PKG 削除済み",
     no_space: "容量が足りません: 必要 {need}、このドライブの空き {free}。空きを作るか、外付けドライブを選んでください。",
     pkg_e_refused: "PS5 に拒否されました。このゲームやアップデートがすでにあるか、前のインストールがまだ終わっていない可能性があります。",
     pkg_e_installer: "PS5 のインストーラーに拒否されました（コード {code}）。",
@@ -1852,6 +1872,7 @@ function applyLang() {
   $("lang").value = lang;
   document.querySelectorAll("[data-t]").forEach(function (e) { e.textContent = t(e.getAttribute("data-t")); });
   if ($("tb-pass")) { $("tb-pass").placeholder = t("tb_pass_ph"); $("tb-pass").setAttribute("aria-label", t("tb_pass_ph")); }
+  if ($("quick-settings")) { $("quick-settings").title = t("quick_settings"); $("quick-settings").setAttribute("aria-label", t("quick_settings")); }
   renderDownloads(); renderHistory(); renderExtractions(); renderFaq(); renderFs(); renderPkg(); renderCatch(); renderSaved(); settingsShown = ""; renderSettings();
   tbKeyShown = tbListShown = ""; renderTorbox();
 }
@@ -2398,6 +2419,23 @@ $("tab-fs").onclick = function () { showTab("fs"); };
 $("tab-pkg").onclick = function () { showTab("pkg"); };
 $("tab-help").onclick = function () { showTab("help"); };
 $("show-log").onclick = function () { showTab("log"); window.scrollTo(0, 0); };
+$("quick-settings").onclick = function () {
+  const s = (state && state.settings) || {}, wrap = el("div");
+  const pkgRow = el("label", "check"), pkgChk = el("input");
+  pkgChk.type = "checkbox"; pkgChk.checked = !!s.pkg_auto_delete;
+  pkgChk.onchange = function () { act(function () { return api("POST", "/api/settings", { pkg_auto_delete: pkgChk.checked }); }); };
+  pkgRow.appendChild(pkgChk); pkgRow.appendChild(el("span", "", t("pkg_auto_del")));
+  wrap.appendChild(pkgRow);
+  wrap.appendChild(el("p", "hint", t("pkg_auto_del_hint")));
+  if (s.torbox) {
+    const tbRow = el("label", "check"), tbChk = el("input");
+    tbChk.type = "checkbox"; tbChk.checked = !!s.torbox_default;
+    tbChk.onchange = function () { act(function () { return api("POST", "/api/torbox/default", { on: tbChk.checked }); }); };
+    tbRow.appendChild(tbChk); tbRow.appendChild(el("span", "", t("tb_default")));
+    wrap.appendChild(tbRow);
+  }
+  modal({ title: t("quick_settings"), node: wrap, yes: t("support_close"), no: null });
+};
 $("lang").onchange = function () { lang = $("lang").value; langFromUser = true; store("ps5dm.lang", lang); applyLang(); };
 
 /* ---------- state ---------- */
@@ -2994,11 +3032,19 @@ async function confirmInstall(paths) {
   dest.appendChild(el("small", "why", t("pkg_dest_why")));
   review.node.appendChild(dest);
   review.node.appendChild(box);
+  let delChk = null;
+  if (fits) {
+    const drow = el("label", "check");
+    delChk = el("input"); delChk.type = "checkbox"; delChk.checked = !!(state && state.settings && state.settings.pkg_auto_delete);
+    drow.appendChild(delChk); drow.appendChild(el("span", "", t("pkg_del_after", { size: fmtBytes(need) })));
+    review.node.appendChild(drow);
+    review.node.appendChild(el("p", "hint", t("pkg_auto_del_hint")));
+  }
   const ok = await modal({
     title: pkgs.length === 1 ? t("pkg_confirm_one") : t("pkg_confirm_many", { n: pkgs.length }),
     node: review.node, yes: fits ? t("install") : t("back"), no: fits ? undefined : null, wide: true
   });
-  return ok && fits ? review.order : [];
+  return ok && fits ? { order: review.order, deleteAfter: !!(delChk && delChk.checked) } : { order: [], deleteAfter: false };
 }
 /* The packages by game, in the order they install (a game before its updates, these before its DLC),
  * with what to know before: a base game missing, a game already on the PS5, a file that could not be read */
@@ -3042,10 +3088,10 @@ function reviewPkgs(pkgs, errors) {
   return { node: node, order: order };
 }
 async function installPkgs(asked) {
-  const errors = [], paths = await confirmInstall(asked);
+  const errors = [], res = await confirmInstall(asked), paths = res.order;
   if (!paths.length) return;
   for (let i = 0; i < paths.length; i++) {
-    try { await api("POST", "/api/pkg/install", { path: paths[i] }); }
+    try { await api("POST", "/api/pkg/install", { path: paths[i], delete_after: res.deleteAfter }); }
     catch (e) { errors.push(baseName(paths[i]) + ": " + errText(e.message)); }
   }
   if (errors.length < paths.length) { selected = {}; showTab("pkg"); window.scrollTo(0, 0); }
@@ -3163,7 +3209,9 @@ function renderPkg() {
     box.appendChild(el("p", "hint pkg-path", placeText(p.path)));
     if (p.error) box.appendChild(el("p", "msg bad", t("pkg_e_" + p.error, { code: "0x" + (p.code >>> 0).toString(16) })));
     if (p.state === "failed" && p.error !== "gone") a.appendChild(actionBtn(t("pkg_again"), function () { installPkgs([p.path]); }, "primary"));
-    if (p.state === "done" && there[p.path] && !busy[p.path]) {
+    if (p.state === "done" && p.deleted) {
+      box.appendChild(el("p", "msg ok", t("pkg_deleted_done")));
+    } else if (p.state === "done" && there[p.path] && !busy[p.path]) {
       box.appendChild(el("p", "msg ok", t("pkg_can_delete", { size: fmtBytes(p.size) })));
       a.appendChild(actionBtn(t("pkg_delete"), function () { deletePkg(p.path); }, "danger"));
     }
