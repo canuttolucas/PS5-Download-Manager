@@ -692,13 +692,13 @@ main #page-fs { max-width: none; min-height: 70vh; padding-bottom: 24px; }
 }
 @media (max-width: 760px) {
   body:not(.tv) .pair, body:not(.tv) .or { display: none; }
-  .scene { min-height: 49vw; padding: 0; }
-  body:not(.tv) .scene { padding-top: 56vw; }
-  body:not(.tv) .scene > .scene-art { width: 100%; height: 100vw; top: 34vw; -webkit-mask-image: none; mask-image: none; clip-path: none; }
-  [data-theme="akira"] body:not(.tv) .scene > .scene-art,
-  [data-theme="sky"] body:not(.tv) .scene > .scene-art { top: 46vw; }
-  [data-theme="neko"] body:not(.tv) .scene { padding-top: 72vw; }
-  [data-theme="neko"] body:not(.tv) .scene > .scene-art { top: 39vw; }
+  .scene { min-height: 0; padding: 0; }
+  /* On the phone the link box comes first: the art is a strip, with the download under way below it */
+  body:not(.tv) .scene { padding-top: 26vw; }
+  body:not(.tv) .scene > .scene-art { width: 100%; height: 26vw; top: 0; -webkit-transform: none; transform: none; background-position: center 38%;
+    -webkit-mask-image: none; mask-image: none; clip-path: none; }
+  [data-theme="sky"] body:not(.tv) .scene > .scene-art, [data-theme="akira"] body:not(.tv) .scene > .scene-art { background-position: center 12%; }
+  [data-theme="cartucho"] body:not(.tv) .scene > .scene-art { background-position: center 62%; }
   .tv .scene { padding: 3vw; }
   .tv .scene > .scene-art { top: 50%; }
   .tv .pair { flex-direction: column; align-items: flex-start; }
@@ -706,6 +706,7 @@ main #page-fs { max-width: none; min-height: 70vh; padding-bottom: 24px; }
   .tv .pair h2 { font-size: 3vw; }
   .tv .pair .qr { width: 28vw; }
   .tv .scene .addr { font-size: 4.35vw; }
+  body:not(.tv) .live-strip.dl { width: 100%; padding: 12px 12px 16px; margin: 0; box-shadow: none; background: var(--surface); }
   .live-strip.dl:last-child { width: 100%; padding: 16px; margin: 0; box-shadow: none; background: var(--surface); }
   .live-strip .name { flex-wrap: wrap; gap: 6px; }
   .live-strip .name span { flex-basis: 100%; }
@@ -849,7 +850,6 @@ main #page-fs { max-width: none; min-height: 70vh; padding-bottom: 24px; }
 @media (max-width: 760px) {
   [data-theme="electric"] body:not(.tv) .scene { padding: 0; min-height: 0; }
   [data-theme="electric"] body:not(.tv) .scene > .scene-art { display: none; }
-  [data-theme="electric"] .live-strip.dl:last-child { padding: 14px; margin: 0; }
   [data-theme="electric"] .tv .scene > .scene-art { top: 20vw; }
 }
 @media (prefers-reduced-motion: reduce) {
