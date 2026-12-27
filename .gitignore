@@ -3,6 +3,8 @@ dist/
 *.elf
 # Third-party payloads kept in the collection
 !/kstuff/kstuff-14xx.elf
+!/klogsrv/klogsrv-ps5.elf
 anotacoes/
 third_party/
 tests/archives/
+ps5-logs/

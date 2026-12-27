@@ -5,6 +5,7 @@ A collection of PS5 payloads, one folder per package. `CLAUDE.md` only points he
 ## Adding or updating a package
 
 - A ready-made payload is kept unchanged, with its licence, its SHA-256 and a `README.md` that gives the release, the source commit, the firmware it supports and whether it was tested on our PS5.
+- A payload we build ourselves also keeps its source, the SDK commit it was built with and a `build.sh` that gives the same file again.
 - `*.elf` is ignored by git: add an exception in the root `.gitignore` for a payload that is kept here.
 - Check the SHA-256 against the release before committing.
 - Add the package to the table in the root `README.md`.
