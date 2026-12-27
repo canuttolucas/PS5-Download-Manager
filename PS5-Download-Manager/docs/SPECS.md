@@ -128,7 +128,7 @@ A web link may carry a password, which is never saved or logged. Known mirror ho
 - **Rest** (`sceSystemStateMgrEnterStandby`) and **power off** (`sceSystemStateMgrTurnOff`) are refused while anything downloads, extracts, copies or installs, the payload's own update included, checked again just before the call. There is no restart: neither way tried worked on 14.23 (26 Dec).
 - What a power call returns proves nothing: `sceSystemServiceRequestReboot` returned 0 and the PS5 stayed on. A console still running 20 s later is said to have ignored the request. Nothing else is tried after it.
 - **PIN**: 4 to 8 digits, asked by the payload for every action and sent in the body, so it is never in the log. Five wrong ones make everyone wait 60 s. The first one can be set from any device on the network. A forgotten one is replaced on the PS5 itself, told by the socket's address. The page keeps it in memory only. It is kept as it is in `settings.json`, like the TorBox key.
-- The PIN covers only these actions. The rest of the API, the file manager included, stays open to the network.
+- The PIN covers only these actions. The rest of the API, the file manager included, stays open to the network. `/data/ps5dm` is in the file manager's reach, so whoever is on the network can also get to the PIN and the TorBox key in `settings.json`: the PIN stops a mistake or a curious visitor, not an attacker.
 - Not seen on a PS5 yet: every call above.
 
 ### Saved links
@@ -177,6 +177,7 @@ The tile opens `/start` (`web/start.html`), not the page. Its AppCache manifest 
 - "Installed" needs the PS5's word: `sceAppInstUtilGetInstallStatus` says completed, or stays playable with everything copied. When it stops answering for 60 s, the state is `unknown` and the page says to look at the PS5's notifications.
 - An update has its game's content ID, and the status of the game is what the PS5 may answer at first. The status is asked once before the package is handed over. An answer that says "installed" counts only when this installation was seen going on, when there was nothing installed before, or when the size is another one. With none of these for 2 minutes, the state is `unknown` and the file is kept. What a PS5 answers for an update over its installed game was not seen yet: the log has it (`its status before`, `pkg: status`).
 - A package being installed, or the folder it is in, cannot be moved, renamed or deleted. The payload deletes a package only after its installation is done, and only when the user turned on auto-delete or ticked it for that installation. Auto-delete and the 3-second auto-install countdown after a download are settings, both off by default.
+- Auto-install is the page's work, so a page must be open. Packages that end together get their countdown one after the other, and one cut by another dialog comes again. A page skips a package another page already handed over, and one that ended while the page slept (3 minutes without asking) is asked about, with no countdown. "Later" holds only on the page where it was pressed: another open page still installs. The question about deleting a package after its installation is not asked with auto-install on.
 - The list survives a restart. A package that was being installed is followed again, and is called installed only if it is seen still going on.
 
 ### Headers of a link

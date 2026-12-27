@@ -2511,7 +2511,8 @@ async function reportDiagnostics() {
 async function copyText(text) {
   try { if (navigator.clipboard && window.isSecureContext) { await navigator.clipboard.writeText(text); return true; } } catch (e) { /* fall back */ }
   const a = el("textarea"); a.value = text; a.style.position = "fixed"; a.style.opacity = "0";
-  document.body.appendChild(a); a.select();
+  /* Inside an open dialog, which takes the focus back from anything outside it and would leave nothing to copy */
+  (modalDone ? $("modal") : document.body).appendChild(a); a.select();
   let ok = false; try { ok = document.execCommand("copy"); } catch (e) { ok = false; }
   a.remove();
   return ok;
@@ -2566,6 +2567,8 @@ $("report").onclick = sendReport;
 let modalDone = null;
 function modal(opts) {
   return new Promise(function (resolve) {
+    /* One dialog at a time: the open one ends unanswered, and with it its countdown */
+    if (modalDone) modalDone(false, true);
     $("modal-title").textContent = opts.title;
     const body = $("modal-body"); body.innerHTML = "";
     if (opts.text) body.appendChild(el("p", "", opts.text));
@@ -2600,20 +2603,22 @@ function modal(opts) {
     dlg.classList.toggle("wide", !!opts.wide);
     body.scrollTop = 0;
     dlg.scrollTop = 0;
-    modalDone = function (ok) {
+    const done = function (ok, replaced) {
       if (timer) { clearInterval(timer); timer = null; }
       $("modal").hidden = true; modalDone = null;
+      if (replaced && opts.onReplaced) opts.onReplaced();
       /* Back to where the user was; not to a text field, which would open the keyboard */
       if (from && from.isConnected && !from.matches("textarea, input:not([type=checkbox])")) from.focus({ preventScroll: true });
       resolve(ok ? (input ? input.value : true) : null);
     };
+    modalDone = done;
     if (opts.autoYes > 0) {
       let rem = opts.autoYes;
       setYes(rem);
       if (opts.onTick) opts.onTick(rem);
       timer = setInterval(function () {
         rem--;
-        if (rem <= 0) { if (modalDone) modalDone(true); return; }
+        if (rem <= 0) { done(true); return; }
         setYes(rem);
         if (opts.onTick) opts.onTick(rem);
       }, 1000);
@@ -3143,7 +3148,8 @@ function renderTorbox() {
       box.appendChild(el("p", "", t("tb_choose")));
       j.files.forEach(function (f) {
         const row = el("label", "check"), c = el("input"); c.type = "checkbox"; c.checked = !off[f.id];
-        c.onchange = function () { off[f.id] = !c.checked; };
+        /* `this`: after a redraw the handler sits on the box already on the page, not on c */
+        c.onchange = function () { off[f.id] = !this.checked; };
         row.appendChild(c); row.appendChild(el("span", "", f.name + " · " + fmtBytes(f.size))); box.appendChild(row);
       });
       a.appendChild(actionBtn(t("tb_take"), function () {
@@ -3171,40 +3177,64 @@ function renderTorbox() {
 }
 
 /* ---------- history ---------- */
-let historyData = [], historyShown = "", knownDoneIds = null;
+let historyData = [], historyShown = "", knownDoneIds = null, historyAt = 0;
+const PAGE_SLEPT_MS = 180000;
 async function loadHistory() {
   try { historyData = (await api("GET", "/api/history")).history; } catch (e) { return; }
+  const autoInst = !!(state && state.settings && state.settings.pkg_auto_install);
+  const slept = Date.now() - historyAt > PAGE_SLEPT_MS;
+  historyAt = Date.now();
   let freshPkg = null;
   if (knownDoneIds === null) {
     knownDoneIds = {};
     historyData.forEach(function (h) { knownDoneIds[h.id] = true; });
   } else {
     historyData.forEach(function (h) {
-      if (!knownDoneIds[h.id] && h.state === "done" && PKG.test(h.name) && !freshPkg) freshPkg = h;
+      if (!knownDoneIds[h.id] && h.state === "done" && PKG.test(h.name)) {
+        if (autoInst) pkgQueue.push({ id: h.id, late: slept });
+        else if (!freshPkg) freshPkg = h;
+      }
       knownDoneIds[h.id] = true;
     });
   }
   const now = JSON.stringify(historyData);
   if (now !== historyShown) { historyShown = now; renderHistory(); }
-  const autoInst = !!(state && state.settings && state.settings.pkg_auto_install);
-  if (freshPkg && !modalDone && (autoInst || !(state && state.pkg_active))) {
-    if (autoInst) {
-      const node = el("div"), cd = el("p");
-      node.appendChild(cd);
-      if (state.settings.pkg_auto_delete) node.appendChild(el("p", "hint", t("pkg_auto_inst_del_note")));
-      modal({
-        title: t("pkg_ready_t"),
-        node: node,
-        yes: t("pkg_install_now"),
-        no: t("later"),
-        autoYes: 3,
-        onTick: function (s) { cd.textContent = t("pkg_auto_inst_text", { name: freshPkg.name, s: s }); }
-      }).then(function (ok) { if (ok) autoInstallPkg(freshPkg.path); });
-    } else {
-      modal({ title: t("pkg_ready_t"), text: t("pkg_ready_text", { name: freshPkg.name }), yes: t("pkg_install_now"), no: t("later") })
-        .then(function (ok) { if (ok) installPkgs([freshPkg.path]); });
-    }
+  if (autoInst) { offerPkg(); return; }
+  pkgQueue = [];
+  if (freshPkg && !modalDone && !(state && state.pkg_active)) askInstall(freshPkg);
+}
+function askInstall(h) {
+  modal({ title: t("pkg_ready_t"), text: t("pkg_ready_text", { name: h.name }), yes: t("pkg_install_now"), no: t("later") })
+    .then(function (ok) { if (ok) installPkgs([h.path]); });
+}
+/* Auto-install: the packages that ended wait here for their countdown, one at a time and never over a dialog.
+ * One that ended while this page slept is only asked about: it may have been answered on another page. */
+let pkgQueue = [], pkgOffering = false;
+async function offerPkg() {
+  if (pkgOffering || modalDone || !pkgQueue.length) return;
+  let installs;
+  pkgOffering = true;
+  try { installs = (await api("GET", "/api/pkg")).installs || []; } catch (e) { return; } finally { pkgOffering = false; }
+  while (!modalDone && pkgQueue.length) {
+    const item = pkgQueue.shift(), h = historyData.find(function (x) { return x.id === item.id; });
+    /* Moved away, deleted, or already handed to the PS5 by another page */
+    if (!h || h.state !== "done" || installs.some(function (p) { return p.path === h.path && p.time >= h.time; })) continue;
+    if (item.late) askInstall(h); else countdownInstall(item, h);
   }
+}
+function countdownInstall(item, h) {
+  const node = el("div"), cd = el("p");
+  node.appendChild(cd);
+  if (state.settings.pkg_auto_delete) node.appendChild(el("p", "hint", t("pkg_auto_inst_del_note")));
+  modal({
+    title: t("pkg_ready_t"),
+    node: node,
+    yes: t("pkg_install_now"),
+    no: t("later"),
+    autoYes: 3,
+    onTick: function (s) { cd.textContent = t("pkg_auto_inst_text", { name: h.name, s: s }); },
+    onReplaced: function () { pkgQueue.unshift(item); }
+  }).then(function (ok) { if (ok) autoInstallPkg(h.path); });
 }
 function startJob(path, body) { act(async function () { await api("POST", path, body); jobWatch = true; }); }
 function renderHistory() {
@@ -3331,13 +3361,15 @@ async function loadPkg() {
     (pkgData.installs || []).forEach(function (p) { if (p.state === "done") knownPkgDone[p.id] = true; });
   } else {
     (pkgData.installs || []).forEach(function (p) {
-      if (p.state === "done" && !p.deleted && !knownPkgDone[p.id] && !freshDone) freshDone = p;
+      if (p.state === "done" && !p.deleted && !p.delete_after && !knownPkgDone[p.id] && !freshDone) freshDone = p;
       if (p.state === "done") knownPkgDone[p.id] = true;
     });
   }
   const now = JSON.stringify(pkgData);
   if (now !== pkgShown) { pkgShown = now; renderPkg(); }
-  if (freshDone && !modalDone && !(state && state.pkg_active)) {
+  /* Not with auto-install on: with nobody there, the question would hold the next package */
+  const autoInst = !!(state && state.settings && state.settings.pkg_auto_install);
+  if (freshDone && !autoInst && !modalDone && !(state && state.pkg_active)) {
     modal({
       title: t("pkg_done_t"),
       text: t("pkg_done_del_text", { name: freshDone.name || baseName(freshDone.path), size: fmtBytes(freshDone.size) }),
