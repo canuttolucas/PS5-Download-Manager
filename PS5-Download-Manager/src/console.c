@@ -23,7 +23,7 @@
 #define TITLES_MS    30000     /* between two looks at the installed games */
 #define ASKED_MS     10000     /* nobody asked for this long: nothing is read */
 #define ANSWER_MS    1000      /* the page gets its answer before the console goes to rest or off */
-#define OBEY_MS      20000     /* still running this long after a power request: the PS5 ignored it */
+#define OBEY_MS      60000     /* still running this long after a power request: the PS5 ignored it (it took 25 s to go to rest, 27 Dec) */
 #define SLEPT_MS     5000      /* a gap this long between two ticks means the console slept */
 #define SETTLE_MS    10000     /* an app may take this long to open or close */
 #define PIN_TRIES    5
