@@ -2392,6 +2392,7 @@ function modal(opts) {
     }
     if (opts.node) body.appendChild(opts.node);
     const yesBase = opts.yes || t("ok");
+    const from = document.activeElement;
     let timer = null;
     function setYes(rem) { $("modal-yes").textContent = rem > 0 ? yesBase + " (" + rem + "s)" : yesBase; }
     setYes(0);
@@ -2406,6 +2407,8 @@ function modal(opts) {
     modalDone = function (ok) {
       if (timer) { clearInterval(timer); timer = null; }
       $("modal").hidden = true; modalDone = null;
+      /* Back to where the user was; not to a text field, which would open the keyboard */
+      if (from && from.isConnected && !from.matches("textarea, input:not([type=checkbox])")) from.focus({ preventScroll: true });
       resolve(ok ? (input ? input.value : true) : null);
     };
     if (opts.autoYes > 0) {
@@ -2420,7 +2423,8 @@ function modal(opts) {
       }, 1000);
     }
     setTimeout(function () {
-      const target = input || $(opts.focusNo ? "modal-no" : "modal-yes");
+      /* A second press of X must not delete: on a dangerous question the focus starts on the way out */
+      const target = input || $(opts.danger && opts.no !== null ? "modal-no" : "modal-yes");
       try { target.focus({ preventScroll: true }); } catch (e) { target.focus(); }
       body.scrollTop = 0;
       dlg.scrollTop = 0;
@@ -2430,6 +2434,10 @@ function modal(opts) {
 $("modal-yes").onclick = function () { if (modalDone) modalDone(true); };
 $("modal-no").onclick = function () { if (modalDone) modalDone(false); };
 document.addEventListener("keydown", function (e) { if (modalDone && e.key === "Escape") modalDone(false); });
+/* The page behind an open dialog takes no focus */
+document.addEventListener("focusin", function (e) {
+  if (modalDone && !$("modal").contains(e.target)) $($("modal-no").hidden ? "modal-yes" : "modal-no").focus();
+});
 
 /* ---------- tabs ---------- */
 let tab = "dl";
@@ -3129,8 +3137,7 @@ async function loadPkg() {
       items: [freshDone.path],
       yes: t("pkg_delete"),
       no: t("later"),
-      danger: true,
-      focusNo: true   /* it opens on its own: a stray X press on the TV must not delete */
+      danger: true
     }).then(function (ok) { if (ok) startJob("/api/fs/delete", { paths: [freshDone.path] }); });
   }
 }
