@@ -1,0 +1,29 @@
+# kstuff
+
+Kernel and shell patches that let the PS5 install FPKGs and run FSELFs. It is a ready-made build, kept here unchanged.
+
+| | |
+|---|---|
+| Package | ElKerninoStuff (kstuff-ng 14.xx) 0.1.6, by Fenix46 |
+| Release | https://github.com/Fenix46/kstuff-ng-14.xx/releases/tag/v0.1.6 (27 Dec 2026) |
+| Source | https://github.com/Fenix46/kstuff-ng-14.xx at commit `c74cbcc419adb19404d1bb5d6e54e810d4637d75` |
+| File | `kstuff.elf`, 2,101,912 bytes |
+| SHA-256 | `d9fed3a5a854c1b8a4dc24e5ad69e7fe4b33e60bda374d710b49d60f53dc74b9` |
+| Firmware | 14.00 to 14.42, according to its README |
+| Licence | GPL-3.0 (`LICENSE`) |
+| Tested on our PS5 (14.23) | Not yet |
+
+Check the file with `sha256sum -c kstuff.elf.sha256` in this folder.
+
+## Known problem on 14.23
+
+[Issue 43](https://github.com/Fenix46/kstuff-ng-14.xx/issues/43), open on 27 Dec 2026, is about this exact file on a retail 14.23 started from Payload Manager 0.6.6. The console froze about 3 minutes after the load, and on another boot it crashed while launching a game after rest mode. Other payloads were loaded too. The reporter says EchoStretch kstuff-ng v1.06 works on the same console with the same payloads.
+
+## Testing it
+
+1. Restart the console, so no other kstuff is loaded, and stop the autoload in Payload Manager before it starts.
+2. Save any open game first. Start only `elkerninostuff` in Payload Manager and wait for "FPKG patch installed successfully".
+3. Leave the console on for at least 10 minutes, then open a game. Try rest mode last.
+4. Change the autoload only after that works. Until then it stays on `local/kstuff`, the kstuff-ng 1.05 build used before.
+
+Never load two kstuff builds in the same boot.
