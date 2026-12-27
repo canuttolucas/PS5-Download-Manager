@@ -42,7 +42,7 @@ body {
 .tv { font-size: 20px; }
 
 /* Luminous PS5 focus ring: easy to spot from the couch */
-.btn:focus, nav button:focus, input:focus, select:focus, textarea:focus, .path button:focus, .fav button:focus, .by-hand:focus, footer button:focus {
+button:focus, a:focus, summary:focus, input:focus, select:focus, textarea:focus {
   outline: 3px solid var(--focus-ring);
   outline-offset: 2px;
   box-shadow: 0 0 0 6px var(--focus-glow), 0 8px 24px rgba(0, 112, 243, .35);
@@ -856,6 +856,30 @@ main #page-fs { max-width: none; min-height: 70vh; padding-bottom: 24px; }
   .bar.running > div::after, .bar.active > div::after { display: none; }
   .bar > div { transition: none; }
 }
+/* Sizes to hit: a finger on the phone, the controller's pointer or focus on the TV */
+.fav button:focus { outline-offset: -3px; }
+#modal-body { padding: 6px; margin: -6px; }
+.dl .actions .danger:not(:first-child), #fs-picked .danger { margin-left: 24px; }
+/* The balloon must not cover the top of a page; over the scene of Downloads there is room */
+.upd-toast:not([hidden]) ~ main > section:not(#page-dl) { padding-top: 64px; }
+@media (max-width: 900px) {
+  body:not(.tv) .btn, body:not(.tv) nav button, body:not(.tv) .support-btn, body:not(.tv) .lang-sel, body:not(.tv) #theme,
+  body:not(.tv) .fav button, body:not(.tv) .path button, body:not(.tv) footer button { min-height: 44px; }
+  body:not(.tv) .gear-btn, body:not(.tv) .support-btn, body:not(.tv) .x, body:not(.tv) .path button { min-width: 44px; }
+  body:not(.tv) .gear-btn, body:not(.tv) .x { height: 44px; }
+  body:not(.tv) #tab-help { min-width: 44px; }
+  body:not(.tv) .check { padding: 11px 0; margin-top: 2px; }
+  body:not(.tv) .dl .actions .danger:not(:first-child), body:not(.tv) #fs-picked .danger { margin-left: auto; }
+}
+.tv .btn, .tv nav button, .tv .fav button, .tv .path button, .tv footer button, .tv .by-hand, .tv .modal select { min-height: 56px; }
+.tv .gear-btn, .tv .support-btn, .tv .lang-sel, .tv #theme { min-height: 48px; }
+.tv .gear-btn { width: 48px; height: 48px; }
+.tv .gear-btn svg { width: 24px; height: 24px; }
+.tv .x { min-width: 56px; height: 56px; }
+.tv .scroll-more { width: 56px; height: 56px; margin-left: -28px; }
+.tv .check { padding: 14px 0; margin-top: 2px; }
+.tv .check input, .tv .item input { width: 28px; height: 28px; }
+.tv .item .tick { width: 60px; }
 </style>
 </head>
 <body>
@@ -1030,8 +1054,8 @@ main #page-fs { max-width: none; min-height: 70vh; padding-bottom: 24px; }
           <button class="btn small" id="fs-move"></button>
           <button class="btn small" id="fs-copy"></button>
           <button class="btn small" id="fs-rename"></button>
-          <button class="btn small danger" id="fs-delete"></button>
           <button class="btn small" id="fs-none"></button>
+          <button class="btn small danger" id="fs-delete"></button>
         </div>
       </div>
       <label class="check all" id="fs-all-row"><input type="checkbox" id="fs-all"><span data-t="select_all"></span></label>
@@ -3363,15 +3387,17 @@ function renderPkg() {
     box.appendChild(el("p", "hint pkg-path", placeText(p.path)));
     if (p.error) box.appendChild(el("p", "msg bad", t("pkg_e_" + p.error, { code: "0x" + (p.code >>> 0).toString(16) })));
     if (p.state === "failed" && p.error !== "gone") a.appendChild(actionBtn(t("pkg_again"), function () { installPkgs([p.path]); }, "primary"));
+    let del = null;
     if (p.state === "done" && p.deleted) {
       box.appendChild(el("p", "msg ok", t("pkg_deleted_done")));
     } else if (p.state === "done" && there[p.path] && !busy[p.path]) {
       box.appendChild(el("p", "msg ok", t("pkg_can_delete", { size: fmtBytes(p.size) })));
-      a.appendChild(actionBtn(t("pkg_delete"), function () { deletePkg(p.path); }, "danger"));
+      del = actionBtn(t("pkg_delete"), function () { deletePkg(p.path); }, "danger");
     }
     if (p.state !== "installing") a.appendChild(actionBtn(t("pkg_take_off"), function () {
       act(async function () { await api("DELETE", "/api/pkg/" + p.id); await loadPkg(); });
     }));
+    if (del) a.appendChild(del);
     box.appendChild(a);
     jobs.appendChild(box);
   });
