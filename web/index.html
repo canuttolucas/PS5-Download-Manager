@@ -376,6 +376,8 @@ body.has-job .upd-toast { transform: translate(-50%, 60px); }
 .rv-warn { border: 1px solid rgba(251, 191, 36, .45); background: rgba(251, 191, 36, .1); border-radius: 12px; padding: 10px 12px; font-size: .9em; }
 .modal .rv-warn ul { margin: 6px 0 0; padding-left: 18px; word-break: normal; overflow-wrap: break-word; color: #fde68a; }
 .item .nm { flex: 1; min-width: 0; word-break: break-all; font-weight: 500; }
+button.nm { border: 0; padding: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; scroll-margin: 240px 0 80px; }
+.item .tick { display: grid; place-items: center; flex: none; align-self: stretch; width: 48px; margin: -12px -12px -12px -14px; cursor: pointer; }
 .item .sz, .item .dt { color: var(--ink-dim); font-size: .84em; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .item .go { color: var(--ink-mute); flex: none; font-size: 1.2em; }
 
@@ -3612,17 +3614,25 @@ function renderActions() {
   $("fs-all").indeterminate = sel.length > 0 && !$("fs-all").checked;
   renderFavButton();
 }
+/* A name the controller can reach: its click goes on to the row's */
+function nameBtn(path, text) {
+  const b = el("button", "nm", text); b.type = "button"; b.setAttribute("data-path", path);
+  return b;
+}
+let fsShown = "";
 function renderFs() {
   if (!$("fs-list")) return;
   renderRoots($("roots"), openFolder, fsPath);
-  const list = $("fs-list"); list.innerHTML = "";
+  const list = $("fs-list"), had = document.activeElement;
+  const at = TV && list.contains(had) ? had.getAttribute("data-path") || fsShown : "";
+  list.innerHTML = "";
   renderPath();
   renderActions();
   if (!fsData) return;
   if (!fsData.root) {
     const up = parentOf(fsPath), row = el("div", "item"), ic = el("span", "ic");
     ic.innerHTML = SVG_ICONS.back; row.appendChild(ic);
-    row.appendChild(el("span", "nm", t("back_to", { name: up.slice(up.lastIndexOf("/") + 1) })));
+    row.appendChild(nameBtn("", t("back_to", { name: up.slice(up.lastIndexOf("/") + 1) })));
     row.onclick = function () { openFolder(up); };
     list.appendChild(row);
   }
@@ -3631,14 +3641,17 @@ function renderFs() {
     const full = joinPath(fsData.path, e.name);
     const row = el("div", "item" + (selected[full] ? " sel" : ""));
     const cb = el("input"); cb.type = "checkbox"; cb.checked = !!selected[full];
-    cb.onclick = function (ev) { ev.stopPropagation(); pick(); };
+    cb.onclick = function () { pick(); };
     const pick = function () { selected[full] = cb.checked; row.classList.toggle("sel", cb.checked); renderActions(); };
-    row.appendChild(cb);
+    /* Around the box there is room to miss it without opening the folder */
+    const tick = el("label", "tick"); tick.onclick = function (ev) { ev.stopPropagation(); };
+    cb.setAttribute("aria-label", e.name); cb.setAttribute("data-path", full);
+    tick.appendChild(cb); row.appendChild(tick);
     const kind = e.dir ? "folder" : PKG.test(e.name) ? "pkg" : ARCHIVE.test(e.name) ? "arc" : "file";
     const game = e.dir && fsGames[full];
     const ic = el("span", "ic ic-" + kind); ic.innerHTML = SVG_ICONS[kind];
     row.appendChild(game && game.icon ? coverImg(full, game.title_id) : ic);
-    const nm = el("span", "nm", e.name);
+    const nm = nameBtn(full, e.name);
     if (game) nm.appendChild(el("small", "", [game.name !== e.name ? game.name : "", game.title_id, game.version ? "v" + game.version : ""].filter(Boolean).join(" · ")));
     row.appendChild(nm);
     row.appendChild(el("span", "sz", e.dir ? "" : fmtBytes(e.size)));
@@ -3650,6 +3663,13 @@ function renderFs() {
     };
     list.appendChild(row);
   });
+  /* On the TV the focus follows: the same row, the folder just left, or the first row */
+  if (at) {
+    const btns = Array.from(list.querySelectorAll("button.nm")), by = function (p) { return btns.find(function (b) { return b.getAttribute("data-path") === p; }); };
+    const to = by(at) || by(fsShown) || btns[0];
+    if (to) to.focus();
+  }
+  fsShown = fsPath;
 }
 $("fs-all").onchange = function () {
   const on = $("fs-all").checked;
@@ -3745,16 +3765,18 @@ async function pickFolder(start, opts) {
     });
     showDest();
     up.disabled = !data || data.root;
+    const inList = TV && list.contains(document.activeElement);
     list.innerHTML = "";
     if (!data) return;
     const dirs = data.entries.filter(function (e) { return e.dir; });
     if (!dirs.length) list.appendChild(el("p", "empty", t("empty_folder")));
     dirs.forEach(function (e) {
       const row = el("div", "item"), ic = el("span", "ic ic-folder"); ic.innerHTML = SVG_ICONS.folder;
-      row.appendChild(ic); row.appendChild(el("span", "nm", e.name)); row.appendChild(el("span", "go", "›"));
+      row.appendChild(ic); row.appendChild(nameBtn("", e.name)); row.appendChild(el("span", "go", "›"));
       row.onclick = function () { go(joinPath(data.path, e.name)); };
       list.appendChild(row);
     });
+    if (inList) (list.querySelector("button") || up).focus();
   }
   up.onclick = function () { if (data && !data.root) go(parentOf(cur)); };
   mk.onclick = async function () {
