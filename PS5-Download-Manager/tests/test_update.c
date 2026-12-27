@@ -1,6 +1,7 @@
 /* Self-update: versions, GitHub's answer and the file check */
 #include "log.h"
 #include "update.h"
+#include "version.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -201,9 +202,9 @@ static void test_upd_handoff_to_sends_newer_staged_copy_to_loader(void)
     check(upd_handoff_to(udir, port) == 0 && access(elf, F_OK) == 0, "a newer build of upstream is left alone");
 
     /* same version does not loop */
-    make_elf(elf, "ps5dm-ok", OURS " ps5dm-version:1.3.0");
+    make_elf(elf, "ps5dm-ok", OURS " ps5dm-version:" PSDM_VERSION);
     write_text(vpath, "9.9.9\n");
-    check(upd_handoff_to(udir, port) == 0, "embedded version takes precedence and same version does not hand over");
+    check(upd_handoff_to(udir, port) == 0 && access(elf, F_OK) == 0, "embedded version takes precedence and same version does not hand over");
 
     /* stale older staged copy is cleaned up */
     make_elf(elf, "ps5dm-ok", OURS " ps5dm-version:0.1.0");
