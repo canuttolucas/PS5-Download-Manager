@@ -871,6 +871,11 @@ main #page-fs { max-width: none; min-height: 70vh; padding-bottom: 24px; }
   body:not(.tv) .check { padding: 11px 0; margin-top: 2px; }
   body:not(.tv) .dl .actions .danger:not(:first-child), body:not(.tv) #fs-picked .danger { margin-left: auto; }
 }
+@media (max-width: 640px) {
+  body:not(.tv) .theme { display: none; }
+  body:not(.tv) .title-wrap { display: flex; align-items: center; gap: 8px; flex: 1; }
+  body:not(.tv) header h1 { flex: 1; min-width: 0; display: block; white-space: normal; line-height: 1.2; }
+}
 .tv .btn, .tv nav button, .tv .fav button, .tv .path button, .tv footer button, .tv .by-hand, .tv .modal select { min-height: 56px; }
 .tv .gear-btn, .tv .support-btn, .tv .lang-sel, .tv #theme { min-height: 48px; }
 .tv .gear-btn { width: 48px; height: 48px; }
@@ -2505,6 +2510,14 @@ $("quick-settings").onclick = function () {
     tbChk.onchange = function () { act(function () { return api("POST", "/api/torbox/default", { on: tbChk.checked }); }); };
     tbRow.appendChild(tbChk); tbRow.appendChild(el("span", "", t("tb_default")));
     wrap.appendChild(tbRow);
+  }
+  /* On the phone the theme is chosen here: the header has no room for it */
+  if (theme.offsetParent === null) {
+    const label = el("label", "", t("theme")), sel = el("select");
+    Array.from(theme.options).forEach(function (o) { const c = el("option", "", o.text); c.value = o.value; sel.appendChild(c); });
+    sel.value = theme.value;
+    sel.onchange = function () { theme.value = sel.value; theme.onchange(); };
+    label.appendChild(sel); wrap.insertBefore(label, wrap.firstChild);
   }
   modal({ title: t("quick_settings"), node: wrap, yes: t("support_close"), no: null });
 };
