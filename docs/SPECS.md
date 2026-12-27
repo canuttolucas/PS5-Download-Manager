@@ -13,6 +13,7 @@ In scope:
 - Installing PKGs from the allowed roots, always started by the user. See "PKGs".
 - A cookie, Authorization, Referer and User-Agent for a link, taken from a "Copy as cURL" command pasted in the link box. It is not advertised.
 - A speed limit for all downloads together, and favourite folders.
+- A Console tab, for the home network only: readings of the PS5, opening and closing installed games, rest mode and power off. See "Console tab".
 - Keeping the console awake while a download or a file job runs.
 - Extraction of zip, rar (4 and 5), 7z, tar, tar.gz and tar.xz archives, with a password and in parts. It is always started by the user, never on its own.
 - A page on port 8130, also reachable from a Media tab tile, usable from a phone, a PC or the PS5 browser.
@@ -54,6 +55,7 @@ One process, with these threads:
 | link check | `dl.c` | Looks at a link given while another download runs, so that a page opens without waiting |
 | pkg, pkg scan | `pkg.c` | Hands packages to the PS5's installer one at a time; looks for packages when asked |
 | catch | `catch.c` | Only while a site's page is open for a download: looks for its link |
+| console | `console.c` | Reads the PS5 while the Console tab is open, and carries out its actions one at a time |
 | torbox | `torbox.c` | Only while a magnet link is in the list: sends it to TorBox and follows it until its files can be downloaded |
 
 Shared state goes through small mutex-guarded structs. No thread holds a lock while doing network or disk I/O.
@@ -116,6 +118,18 @@ A magnet link goes through the user's TorBox account (`torbox.c`, maintainer, 5 
 Only `api.torbox.app` and the hosts of the file links it gives are asked, and only once a key is saved (maintainer's decision, 5 Dec); the one exception is the device code, asked only when the user presses the link button.
 
 A web link may carry a password, which is never saved or logged. Known mirror hosts are rewritten to the host TorBox knows. When TorBox does not take a web link, the page offers to download it directly. A finished torrent becomes files only after TorBox gives a file link: "not cached yet" is waited for. Removing a torrent from the page leaves it in the TorBox account. On the PC the API's address can be changed with `PS5DM_TORBOX`, for the mock server.
+
+### Console tab
+
+- **Readings**, every 3 s while a page asks: CPU and chip temperature, fan, watts of the chip and its memory, free space and the open game. A reading the firmware refuses, or that no sensor could give, is `null` and shows as a dash.
+- The fan's duty is a number up to 1024. `sceKernelGetSocPowerConsumption` fills 112 bytes whatever buffer it gets: 8 rails of `{mW, mV, mA}`, added up. It must never be given less.
+- **Games** are the folders with a title ID in `/user/app`, `/system_ex/app` and the extended drives, without the system's (`NPXS`) and our tile. The name comes from the game's own `sce_sys` or from the menu's copy in `appmeta`.
+- **Open** (`sceSystemServiceLaunchApp`) is refused while another game is open: nothing is closed without being asked. **Close** (`sceSystemServiceKillApp`) names the game the page showed, and is dropped if another one is open by then.
+- **Rest** (`sceSystemStateMgrEnterStandby`) and **power off** (`sceSystemStateMgrTurnOff`) are refused while anything downloads, extracts, copies or installs, checked again just before the call. There is no restart: neither way tried worked on 14.23 (26 Dec).
+- What a power call returns proves nothing: `sceSystemServiceRequestReboot` returned 0 and the PS5 stayed on. A console still running 20 s later is said to have ignored the request. Nothing else is tried after it.
+- **PIN**: 4 to 8 digits, asked by the payload for every action and sent in the body, so it is never in the log. Five wrong ones make everyone wait 60 s. The first one can be set from any device on the network. A forgotten one is replaced on the PS5 itself, told by the socket's address. The page keeps it in memory only. It is kept as it is in `settings.json`, like the TorBox key.
+- The PIN covers only these actions. The rest of the API, the file manager included, stays open to the network.
+- Not seen on a PS5 yet: every call above.
 
 ### Saved links
 
@@ -214,7 +228,7 @@ The tile opens `/start` (`web/start.html`), not the page. Its AppCache manifest 
 | `/data/ps5dm/update/` | The release being installed |
 | `/data/ps5dm/extractions.json` | Past extractions |
 | `/data/ps5dm/pkg.json` | Packages waiting, being installed, and done |
-| `/data/ps5dm/settings.json` | Speed limit, favourite folders and the TorBox key |
+| `/data/ps5dm/settings.json` | Speed limit, favourite folders, the TorBox key and the PIN of the Console tab |
 | `/data/ps5dm/torbox.json` | Magnet links waiting for TorBox |
 | `/user/app/PSDM00001/sce_sys/` | Media tab tile: `param.json` (`deeplinkUri` `http://127.0.0.1:8130/start`) and `icon0.png` |
 
@@ -252,6 +266,11 @@ HTTP on port 8130 (`web.c`). Bodies are JSON. `/api/` answers only the page itse
 | `DELETE /api/pkg/<id>` | Takes one off the list, unless the PS5 is installing it |
 | `POST /api/catch` | `{download}`: open the page of a failed download on the PS5 again and look for the link |
 | `POST /api/catch/pick`, `/cancel` | `{file}`: take one of the files found; stop looking |
+| `GET /api/console` | The Console tab: `cpu`, `soc` (°C), `fan` (%), `watts`, `free`, `total`, `open` (the open game or `null`), `games` (`title_id`, `name`, `version`, `icon`), `pin` (whether there is one), `busy`, and `action`, the last one asked: `id`, `what`, `state` (`queued`, `running`, `done`, `failed`, `ignored`), `code`, `title` |
+| `GET /api/console/icon?title=` | The picture of an installed game |
+| `POST /api/console/pin` | `{pin, new}`: set or change the PIN. `pin`, the old one, is not needed on the PS5 itself |
+| `POST /api/console/open`, `/close` | `{pin, title_id}`: open an installed game, or close the open one |
+| `POST /api/console/rest`, `/off` | `{pin}`: rest mode, or power off |
 | `POST /api/torbox` | `{link, dir, connections?}`: send a magnet link, or any other link, to TorBox. `400` without a key. |
 | `POST /api/torbox/key` | `{key}`: check the key with TorBox and save it; `""` removes it |
 | `POST /api/torbox/auth/start`, `/auth/cancel` | Link the account with a device code; `/api/state` has it in `torbox_auth` |
@@ -288,6 +307,7 @@ The policy is to test the main path only.
 - `tests/test_dl_local.c` runs the real engine over the host HTTP client against a local server written in the test. The server can refuse ranges, cut connections, answer slowly per connection, and change the file between runs. It checks that the file comes out byte for byte, that resume keeps what was done, and that a changed file restarts.
 - File manager operations are tested on a temporary folder on the host.
 - `tests/test_pkg.c` covers what packages say about themselves, the order of installation and the extraction history, over a stand-in installer. `tests/test_catch.c` covers finding links in bytes and telling files from the rest. Reading the browser and the real installer exist only on the PS5.
+- `tests/test_console.c` covers the PIN, the list of games and what the Console tab refuses, over a stand-in console. The calls to the PS5 are tested only on one.
 - `tests/test_resolve.c` covers the page links, `tests/test_settings.c` the settings, and `tests/test_curl.js` the cURL reader (run where node is installed).
 - Seen on the maintainer's PS5 (13.60): a MediaFire page link, extracting a zip, downloading to an external drive (up to b13, 2 Dec); an open page of VikingFile, whose link was found 31 s after it opened, and the installation of a 3.4 GB game (b16, 3 Dec).
 - Speed, HTTPS, and behaviour on exFAT and in rest mode are validated by the maintainer on a PS5. Commit messages and release notes say which parts were validated where.
@@ -308,6 +328,7 @@ GitHub releases on `jpemendonca/PS5-Download-Manager`. Asset: `PS5-Download-Mana
 
 ## Decisions
 
+- **2026-12-26: a Console tab in this fork, on the home network only** (the fork's owner). Readings, opening and closing games, rest and power off, behind a PIN. Access from outside and a virtual controller were offered and left out. It bends the rule against closing other apps for the open game alone. The calls and layouts were checked against what other homebrew does with them (websrv, ps5-homeassistant, PlayBridge); no code was taken from it. Rest and power off through these calls were seen working by ps5-homeassistant on a PS5 Pro, 13.60.
 - **2026-12-26: the page is judged with the controller on the TV and a finger on the phone** (maintainer). Lists that poll are patched in place (`redraw()`), never emptied and drawn again: a new element drops the focus and loses a press in progress. Dangerous dialogs start the focus on the way out. Targets are at least 44 px on the phone and 56 px on the TV (48 in the header), and delete buttons stand apart, last.
 - **2026-12-20: files on exFAT and FAT32 are written in order** (maintainer, after issue 7). Downloads to a USB drive crawled and could not be paused or cancelled, and the space was taken by the `.part` file. Writing the parts where they go made the drive fill the file with zeros first. Connections now fetch 4 MiB chunks in order and wait to write them; the internal drive keeps the segments. This costs up to 4 MiB of memory per connection on those drives, against 1 MiB elsewhere.
 

@@ -30,6 +30,9 @@ int fs_is_root(const char *resolved);
 /* Free bytes on the drive holding path, or -1. */
 long long fs_free_bytes(const char *path);
 
+/* The same, and the size of the whole drive in total. */
+long long fs_space(const char *path, long long *total);
+
 /* 1 when name is usable as a file name on every drive (exFAT rules). */
 int fs_name_ok(const char *name);
 

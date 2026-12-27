@@ -20,6 +20,7 @@ static char g_fav[FAV_MAX][FS_PATH_MAX];
 static int g_nfav;
 static long long g_limit;
 static char g_key[SETTINGS_KEY_MAX];  /* the TorBox key: saved, never sent to the page */
+static char g_pin[SETTINGS_PIN_MAX];  /* of the Console tab: saved, never sent to the page */
 static int g_tb_default;              /* 1 when pasted links go through TorBox by default */
 static int g_pkg_auto_delete;         /* 1 when installed PKGs default to auto-delete */
 static int g_pkg_auto_install;        /* 1 when finished PKG downloads auto-install after a countdown */
@@ -37,6 +38,10 @@ static void body_locked(jb_t *b, int secret)
     if (secret && g_key[0]) {
         jb_printf(b, ",\"torbox_key\":");
         jb_str(b, g_key);
+    }
+    if (secret && g_pin[0]) {
+        jb_printf(b, ",\"console_pin\":");
+        jb_str(b, g_pin);
     }
     if (secret) {
         jb_printf(b, ",\"torbox_default\":%s,\"pkg_auto_delete\":%s,\"pkg_auto_install\":%s,\"support_after\":%lld",
@@ -72,13 +77,14 @@ static void drop_locked(int i)
 
 void settings_init(const char *state_dir)
 {
-    static char buf[FAV_MAX * FS_PATH_MAX + 256];
+    static char buf[FAV_MAX * FS_PATH_MAX + 512];
     const char *p, *item;
     pthread_mutex_lock(&g_lock);
     snprintf(g_file, sizeof(g_file), "%s/settings.json", state_dir);
     g_nfav = 0;
     g_limit = 0;
     g_key[0] = 0;
+    g_pin[0] = 0;
     g_tb_default = 0;
     g_pkg_auto_delete = 0;
     g_pkg_auto_install = 0;
@@ -91,6 +97,7 @@ void settings_init(const char *state_dir)
         g_limit = json_num(buf, "limit", 0);
         if (g_limit < 0) g_limit = 0;
         json_str(buf, "torbox_key", g_key, sizeof(g_key));
+        json_str(buf, "console_pin", g_pin, sizeof(g_pin));
         g_tb_default = g_key[0] && json_bool(buf, "torbox_default", 0);
         g_pkg_auto_delete = json_bool(buf, "pkg_auto_delete", 0);
         g_pkg_auto_install = json_bool(buf, "pkg_auto_install", 0);
@@ -178,6 +185,23 @@ void settings_set_torbox_key(const char *key)
     save_locked();
     pthread_mutex_unlock(&g_lock);
     log_line("settings: TorBox key %s", key[0] ? "saved" : "removed");
+}
+
+int settings_console_pin(char *out, size_t n)
+{
+    pthread_mutex_lock(&g_lock);
+    snprintf(out, n, "%s", g_pin);
+    pthread_mutex_unlock(&g_lock);
+    return out[0] != 0;
+}
+
+void settings_set_console_pin(const char *pin)
+{
+    pthread_mutex_lock(&g_lock);
+    snprintf(g_pin, sizeof(g_pin), "%s", pin);
+    save_locked();
+    pthread_mutex_unlock(&g_lock);
+    log_line("settings: PIN of the Console tab saved");
 }
 
 int settings_torbox_default(void)

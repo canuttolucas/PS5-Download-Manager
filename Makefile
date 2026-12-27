@@ -40,7 +40,7 @@ test: $(DEPS_O)
 	$(CC_HOST) $(HFLAGS) $(CORE) tests/test_dl_local.c -lpthread -o $(BUILD)/test_dl_local
 	./$(BUILD)/test_dl_local > $(BUILD)/test_dl_local.out || (grep -E "FAIL|checks" $(BUILD)/test_dl_local.out; false)
 	grep checks $(BUILD)/test_dl_local.out
-	$(CC_HOST) $(HFLAGS) $(HDEPS) $(CORE) $(ARC) src/pkg.c src/catch.c src/saved.c src/update.c src/web.c src/launcher.c src/main.c $(DEPS_O) -lpthread -o $(BUILD)/ps5dm_host
+	$(CC_HOST) $(HFLAGS) $(HDEPS) $(CORE) $(ARC) src/pkg.c src/console.c src/catch.c src/saved.c src/update.c src/web.c src/launcher.c src/main.c $(DEPS_O) -lpthread -o $(BUILD)/ps5dm_host
 	$(CC_HOST) $(HFLAGS) $(HDEPS) src/util.c src/log.c src/json.c src/ui_text.c src/fs.c src/exhistory.c $(ARC) tests/test_extract.c $(DEPS_O) -lpthread -o $(BUILD)/test_extract
 	./$(BUILD)/test_extract tests/archives > $(BUILD)/test_extract.out || (grep -E "FAIL|checks" $(BUILD)/test_extract.out; false)
 	grep checks $(BUILD)/test_extract.out
@@ -48,6 +48,8 @@ test: $(DEPS_O)
 	./$(BUILD)/test_settings
 	$(CC_HOST) $(HFLAGS) $(CORE) src/pkg.c tests/test_pkg.c -lpthread -o $(BUILD)/test_pkg
 	./$(BUILD)/test_pkg
+	$(CC_HOST) $(HFLAGS) $(CORE) src/pkg.c src/console.c tests/test_console.c -lpthread -o $(BUILD)/test_console
+	./$(BUILD)/test_console
 	$(CC_HOST) $(HFLAGS) $(CORE) src/catch.c src/saved.c tests/test_catch.c -lpthread -o $(BUILD)/test_catch
 	./$(BUILD)/test_catch
 	$(CC_HOST) $(HFLAGS) $(CORE) tests/test_torbox.c -lpthread -o $(BUILD)/test_torbox

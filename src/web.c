@@ -1,5 +1,6 @@
 #include "web.h"
 #include "catch.h"
+#include "console.h"
 #include "dl.h"
 #include "exhistory.h"
 #include "extract.h"
@@ -554,6 +555,57 @@ static void api_torbox(int fd, const char *method, const char *rest, const char 
     }
 }
 
+/* 1 when the request comes from the PS5 itself. By the socket: any page may write what it likes in a header. */
+static int from_this_console(int fd)
+{
+    struct sockaddr_in peer, own;
+    socklen_t a = sizeof(peer), b = sizeof(own);
+    if (getpeername(fd, (struct sockaddr *)&peer, &a) != 0 || getsockname(fd, (struct sockaddr *)&own, &b) != 0 || peer.sin_family != AF_INET) return 0;
+    return ntohl(peer.sin_addr.s_addr) >> 24 == 127 || peer.sin_addr.s_addr == own.sin_addr.s_addr;
+}
+
+static void api_console(int fd, const char *method, const char *rest, const char *query, const char *body)
+{
+    char err[192] = "", pin[32] = "", id[16] = "";
+    if (!strcmp(method, "GET") && !rest[0]) {
+        jb_t b;
+        jb_init(&b);
+        console_json(&b);
+        respond_json(fd, 200, &b);
+        jb_free(&b);
+        return;
+    }
+    if (!strcmp(method, "GET") && !strcmp(rest, "/icon")) {
+        size_t len = 0;
+        unsigned char *png = query_get(query, "title", id, sizeof(id)) ? pkg_title_icon(id, &len) : NULL;
+        if (png) respond_cacheable(fd, "image/png", "Cache-Control: max-age=86400\r\n", png, len);
+        else respond(fd, 404, "text/plain", NULL, "no picture", 10);
+        free(png);
+        return;
+    }
+    if (strcmp(method, "POST") != 0) {
+        respond(fd, 400, "text/plain", NULL, "use POST", 8);
+        return;
+    }
+    json_str(body, "pin", pin, sizeof(pin));
+    json_str(body, "title_id", id, sizeof(id));
+    if (!strcmp(rest, "/pin")) {
+        char fresh[32] = "";
+        json_str(body, "new", fresh, sizeof(fresh));
+        respond_result(fd, console_set_pin(pin, fresh, from_this_console(fd), err, sizeof(err)), err);
+    } else if (!strcmp(rest, "/open")) {
+        respond_result(fd, console_ask(CONSOLE_OPEN, id, pin, err, sizeof(err)), err);
+    } else if (!strcmp(rest, "/close")) {
+        respond_result(fd, console_ask(CONSOLE_CLOSE, id, pin, err, sizeof(err)), err);
+    } else if (!strcmp(rest, "/rest")) {
+        respond_result(fd, console_ask(CONSOLE_REST, "", pin, err, sizeof(err)), err);
+    } else if (!strcmp(rest, "/off")) {
+        respond_result(fd, console_ask(CONSOLE_OFF, "", pin, err, sizeof(err)), err);
+    } else {
+        respond(fd, 404, "text/plain", NULL, "not found", 9);
+    }
+}
+
 /* Reads the request: head, then a body of Content-Length bytes. Returns the head length or 0. */
 static size_t read_request(int fd, char *head, char **body)
 {
@@ -684,6 +736,8 @@ static void handle(int fd)
         api_pkg(fd, method, target[8] ? target + 9 : "", body);
     } else if (!strncmp(target, "/api/catch", 10) && !strcmp(method, "POST")) {
         api_catch(fd, target + 10, body);
+    } else if (!strncmp(target, "/api/console", 12) && (target[12] == 0 || target[12] == '/')) {
+        api_console(fd, method, target + 12, query, body);
     } else if (!strncmp(target, "/api/torbox", 11) && (target[11] == 0 || target[11] == '/')) {
         api_torbox(fd, method, target + 11, body);
     } else if (!strncmp(target, "/api/fs/", 8)) {

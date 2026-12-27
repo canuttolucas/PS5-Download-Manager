@@ -11,7 +11,6 @@
  * plus an icon. Registered with sceAppInstUtil, as ps5-web-file-manager (owendswang)
  * does after ftpsrv and websrv. */
 
-#define LAUNCHER_TITLE_ID "PSDM00001"
 #define LAUNCHER_DIR      "/user/app/" LAUNCHER_TITLE_ID
 #define LAUNCHER_APPMETA  "/user/appmeta/" LAUNCHER_TITLE_ID
 

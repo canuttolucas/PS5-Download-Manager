@@ -478,7 +478,7 @@ footer .support-foot { color: #f9a8d4; }
 @media (max-width: 520px) {
   /* Four tabs do not fit side by side on a phone: the icon goes above the name */
   nav button { flex-direction: column; gap: 3px; padding: 7px 2px; font-size: .74em; line-height: 1.15; min-width: 0; }
-  nav button span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+  nav button span { white-space: normal; overflow: hidden; text-overflow: ellipsis; max-width: 100%; text-align: center; }
 }
 @media (max-width: 640px) {
   .support { grid-template-columns: 1fr; }
@@ -875,7 +875,7 @@ main #page-fs { max-width: none; min-height: 70vh; padding-bottom: 24px; }
   body:not(.tv) .check { padding: 12px 0; margin-top: 2px; }
   body:not(.tv) .dl .actions .danger:not(:first-child), body:not(.tv) #fs-picked .danger { margin-left: auto; }
 }
-@media (max-width: 520px) { nav { gap: 0; } nav button:not(#tab-help) { flex: 1 1 auto; } }
+@media (max-width: 520px) { nav { gap: 0; } nav button:not(#tab-help) { flex: 1 1 auto; min-width: min-content; } }
 @media (max-width: 640px) {
   body:not(.tv) .theme { display: none; }
   body:not(.tv) .title-wrap { display: flex; align-items: center; gap: 8px; flex: 1; }
@@ -892,6 +892,26 @@ main #page-fs { max-width: none; min-height: 70vh; padding-bottom: 24px; }
 .tv .check { padding: 14px 0; margin-top: 2px; }
 .tv .check input, .tv .item input { width: 28px; height: 28px; }
 .tv .item .tick { width: 60px; }
+/* The Console tab */
+#page-con .actions { display: flex; flex-wrap: wrap; gap: 10px; }
+#page-con .actions + .actions { margin-top: 14px; }
+#con-power .danger { margin-left: 24px; }
+.con-game { padding: 12px 0; }
+.con-game .name { word-break: normal; overflow-wrap: anywhere; }
+.con-game .btn { flex: none; }
+#con-open .dl:first-child, #con-games .dl:first-child { border-top: 0; }
+/* Six tabs fit beside the title only on a wide screen; on a phone Help goes to the foot of the page */
+@media (min-width: 1151px) and (max-width: 1800px) {
+  .head-inner { grid-template-columns: minmax(0, 1fr) auto; gap: 4px 8px; }
+  nav { grid-column: 1 / -1; order: 3; }
+  nav button { flex: 1; justify-content: center; }
+  .upd-toast, .bar-actions, #job, .dl-side { top: 152px; }
+}
+#help-foot { display: none; }
+@media (max-width: 640px) {
+  body:not(.tv) #tab-help { display: none; }
+  body:not(.tv) #help-foot { display: inline-block; }
+}
 </style>
 </head>
 <body>
@@ -934,6 +954,10 @@ main #page-fs { max-width: none; min-height: 70vh; padding-bottom: 24px; }
       <button id="tab-pkg" type="button">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 3 7.5v9L12 21l9-4.5v-9z"/><path d="M3 7.5 12 12l9-4.5"/><path d="M12 12v9"/></svg>
         <span data-t="tab_pkg"></span>
+      </button>
+      <button id="tab-con" type="button">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v8"/><path d="M6.6 6.6a8 8 0 1 0 10.8 0"/></svg>
+        <span data-t="tab_console"></span>
       </button>
       <button id="tab-help" type="button">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M9.6 9.3a2.5 2.5 0 0 1 4.8 1c0 1.7-2.4 2.2-2.4 3.7"/><path d="M12 17.2h.01"/></svg>
@@ -1091,6 +1115,32 @@ main #page-fs { max-width: none; min-height: 70vh; padding-bottom: 24px; }
     </div>
   </section>
 
+  <section id="page-con" hidden>
+    <div class="card" id="con-msg-card" role="status" hidden><p class="msg" id="con-msg" style="margin:0"></p></div>
+    <div class="dl-grid">
+      <div class="dl-side">
+        <div class="card">
+          <h2 data-t="con_status"></h2>
+          <div id="con-status"></div>
+        </div>
+        <div class="card">
+          <h2 data-t="con_power"></h2>
+          <div id="con-power"></div>
+        </div>
+      </div>
+      <div class="dl-main">
+        <div class="card">
+          <h2 data-t="con_open_now"></h2>
+          <div id="con-open"></div>
+        </div>
+        <div class="card">
+          <h2 data-t="con_games"></h2>
+          <div id="con-games"></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
   <section id="page-help" hidden>
     <div class="card help">
       <h2 data-t="tab_help"></h2>
@@ -1106,7 +1156,7 @@ main #page-fs { max-width: none; min-height: 70vh; padding-bottom: 24px; }
       <pre class="log" id="log"></pre>
     </div>
   </section>
-  <footer id="foot"><button id="support-foot" class="support-foot" data-t="support_foot"></button><button id="report" data-t="report_btn"></button><button id="show-log" data-t="tab_log"></button></footer>
+  <footer id="foot"><button id="help-foot" data-t="tab_help"></button><button id="support-foot" class="support-foot" data-t="support_foot"></button><button id="report" data-t="report_btn"></button><button id="show-log" data-t="tab_log"></button></footer>
 </main>
 
 <div class="modal-back" id="modal" hidden>
@@ -1233,6 +1283,21 @@ const I18N = {
     tab_saved: "Saved", save_later: "Save for later", save_later_t: "Save for later", save_later_text: "The link goes to the Saved tab. Add a description so you know what it is.", saved_new: "Save a link", saved_note: "Description", saved_add: "Save", saved_list: "Saved links", saved_hint: "Download uses the folder and connections picked on the Downloads tab.", saved_empty: "No saved links. Save one here or with Save for later on the Downloads tab.", saved_ok: "Saved. It is in the Saved tab.", saved_bad: "Only one http, https or magnet link can be saved.", saved_sent: "Sent to Downloads, into {folder}.", saved_badge: "Downloaded", saved_added: "saved {date}", saved_when: "downloaded {date}", saved_edit: "Edit", saved_edit_t: "Edit saved link", saved_del: "Delete", saved_del_t: "Delete this link?", saved_del_text: "It leaves the list. This cannot be undone.",
     upd_now: "Update", upd_available: "Version {version} is available", upd_downloading: "Downloading version {version}… {pct}", upd_launching: "Starting version {version}. The page comes back in a few seconds.", upd_manual: "Version {version} is downloaded, but your loader cannot start it. Send /data/ps5dm/update/PS5-Download-Manager.elf with your loader.", upd_error: "Version {version} was not installed: {error}", upd_now_t: "Update to {version}?", upd_now_text: "PS5 Download Manager downloads the new version from GitHub and restarts. The page comes back in a few seconds.", 
     upd_busy: "Wait for the downloads, extractions and installs to finish, then update.",
+    tab_console: "Console", con_status: "Status", con_power: "Power", con_open_now: "Open now", con_games: "Installed games", con_reading: "Reading the PS5…", con_cpu: "CPU", con_soc: "Main chip",
+    con_fan: "Fan", con_watts: "Chip and memory", con_space: "Free space", con_space_of: "{free} of {total}", con_close: "Close", con_open: "Open", con_none_open: "No game is open.",
+    con_no_others: "No other games are installed.", con_no_games: "No installed games were found.", con_rest: "Rest mode", con_off: "Turn off",
+    con_busy: "Wait for the downloads, file operations and installations to finish.", con_pin_new: "Create PIN", con_pin_change: "Change PIN",
+    con_pin_scope: "The PIN protects only the actions of this tab. Downloads and files stay open to anyone on your network.", con_pin_old: "Current PIN", con_pin_rule: "4 to 8 digits.",
+    con_pin_why: "It is asked before opening or closing a game, rest mode and turning off.", con_pin_bad: "The PIN needs 4 to 8 digits.", con_pin_ask: "PIN",
+    con_pin_forgot: "Forgot it? Open this tab on the PS5 itself and choose Change PIN.", con_pin_wrong: "Wrong PIN. Try again.", con_pin_wait: "Too many wrong PINs. Wait {s} s.",
+    con_pin_first: "Create a PIN first.", con_opening: "Opening {name}…", con_closing: "Closing {name}…", con_resting: "Going to rest mode…", con_turning_off: "Turning off…", con_opened: "{name} is open.",
+    con_closed: "{name} was closed.", con_ignored: "The PS5 took the request but nothing happened ({code}).", con_failed: "The PS5 did not do it ({code}).",
+    con_gone_rest: "The PS5 stopped answering: it should be in rest mode.", con_gone_off: "The PS5 stopped answering: it should be off.", con_other_open: "Another game is open",
+    con_other_open_text: "Close {name} first. What was not saved in it is lost.", con_open_t: "Open {name}?", con_open_text: "It opens on the TV, over what is on the screen.", con_close_t: "Close {name}?",
+    con_close_text: "Progress that was not saved is lost.", con_rest_t: "Put the PS5 in rest mode?", con_rest_text: "This page stops answering until the PS5 wakes. You may not be able to wake it from here.",
+    con_off_t: "Turn off the PS5?", con_off_text: "Someone has to turn it on at the console and do the jailbreak again.", con_off_game: "Progress not saved in {name} is lost.",
+    con_e_working: "The PS5 is still carrying out the last request.", con_e_firmware: "This firmware does not offer it.", con_e_gone: "This game is not installed.",
+    con_e_closed: "This game is not open any more.",
     lang_name: "English",
   },
   pt: {
@@ -1341,6 +1406,21 @@ const I18N = {
     tab_saved: "Salvos", save_later: "Salvar pra depois", save_later_t: "Salvar pra depois", save_later_text: "O link vai para a aba Salvos. Escreva uma descrição pra saber o que é.", saved_new: "Salvar um link", saved_note: "Descrição", saved_add: "Salvar", saved_list: "Links salvos", saved_hint: "Baixar usa a pasta e as conexões escolhidas na aba Downloads.", saved_empty: "Nenhum link salvo. Salve aqui ou com Salvar pra depois na aba Downloads.", saved_ok: "Salvo. Está na aba Salvos.", saved_bad: "Só dá pra salvar um link http, https ou magnet.", saved_sent: "Enviado para Downloads, na pasta {folder}.", saved_badge: "Baixado", saved_added: "salvo em {date}", saved_when: "baixado em {date}", saved_edit: "Editar", saved_edit_t: "Editar link salvo", saved_del: "Excluir", saved_del_t: "Excluir este link?", saved_del_text: "Ele sai da lista. Isso não pode ser desfeito.",
     upd_now: "Atualizar", upd_available: "Nova versão {version} disponível", upd_downloading: "Baixando a versão {version}… {pct}", upd_launching: "Iniciando a versão {version}. A página volta em alguns segundos.", upd_manual: "A versão {version} foi baixada, mas o seu loader não consegue iniciá-la. Envie /data/ps5dm/update/PS5-Download-Manager.elf pelo seu loader.", upd_error: "A versão {version} não foi instalada: {error}", upd_now_t: "Atualizar para a {version}?", upd_now_text: "O PS5 Download Manager baixa a versão nova do GitHub e reinicia. A página volta em alguns segundos.", 
     upd_busy: "Espere os downloads, as extrações e as instalações terminarem e atualize.",
+    tab_console: "Console", con_status: "Status", con_power: "Energia", con_open_now: "Aberto agora", con_games: "Jogos instalados", con_reading: "Lendo o PS5…", con_cpu: "CPU", con_soc: "Chip principal",
+    con_fan: "Ventoinha", con_watts: "Chip e memória", con_space: "Espaço livre", con_space_of: "{free} de {total}", con_close: "Fechar", con_open: "Abrir", con_none_open: "Nenhum jogo aberto.",
+    con_no_others: "Não há outros jogos instalados.", con_no_games: "Nenhum jogo instalado foi encontrado.", con_rest: "Repouso", con_off: "Desligar",
+    con_busy: "Espere os downloads, as operações de arquivos e as instalações terminarem.", con_pin_new: "Criar PIN", con_pin_change: "Trocar PIN",
+    con_pin_scope: "O PIN protege só as ações desta aba. Downloads e arquivos continuam abertos a quem estiver na sua rede.", con_pin_old: "PIN atual", con_pin_rule: "De 4 a 8 números.",
+    con_pin_why: "Ele é pedido antes de abrir ou fechar um jogo, colocar em repouso e desligar.", con_pin_bad: "O PIN precisa ter de 4 a 8 números.", con_pin_ask: "PIN",
+    con_pin_forgot: "Esqueceu? Abra esta aba no próprio PS5 e escolha Trocar PIN.", con_pin_wrong: "PIN errado. Tente de novo.", con_pin_wait: "Muitos PINs errados. Espere {s} s.",
+    con_pin_first: "Crie um PIN primeiro.", con_opening: "Abrindo {name}…", con_closing: "Fechando {name}…", con_resting: "Entrando em repouso…", con_turning_off: "Desligando…",
+    con_opened: "{name} está aberto.", con_closed: "{name} foi fechado.", con_ignored: "O PS5 aceitou o pedido, mas nada aconteceu ({code}).", con_failed: "O PS5 não executou o pedido ({code}).",
+    con_gone_rest: "O PS5 parou de responder: deve estar em repouso.", con_gone_off: "O PS5 parou de responder: deve estar desligado.", con_other_open: "Há outro jogo aberto",
+    con_other_open_text: "Feche {name} primeiro. O que não foi salvo nele se perde.", con_open_t: "Abrir {name}?", con_open_text: "Ele abre na TV, por cima do que estiver na tela.",
+    con_close_t: "Fechar {name}?", con_close_text: "O progresso que não foi salvo se perde.", con_rest_t: "Colocar o PS5 em repouso?",
+    con_rest_text: "Esta página para de responder até o PS5 acordar. Talvez não dê para acordá-lo daqui.", con_off_t: "Desligar o PS5?",
+    con_off_text: "Alguém terá que ligá-lo no console e refazer o jailbreak.", con_off_game: "O progresso não salvo em {name} se perde.", con_e_working: "O PS5 ainda está executando o último pedido.",
+    con_e_firmware: "Este firmware não oferece essa função.", con_e_gone: "Este jogo não está instalado.", con_e_closed: "Este jogo não está mais aberto.",
     lang_name: "Português",
   },
   es: {
@@ -1449,6 +1529,22 @@ const I18N = {
     tab_saved: "Guardados", save_later: "Guardar para después", save_later_t: "Guardar para después", save_later_text: "El enlace va a la pestaña Guardados. Escribe una descripción para saber qué es.", saved_new: "Guardar un enlace", saved_note: "Descripción", saved_add: "Guardar", saved_list: "Enlaces guardados", saved_hint: "Descargar usa la carpeta y las conexiones elegidas en la pestaña Descargas.", saved_empty: "No hay enlaces guardados. Guarda uno aquí o con Guardar para después en la pestaña Descargas.", saved_ok: "Guardado. Está en la pestaña Guardados.", saved_bad: "Solo se puede guardar un enlace http, https o magnet.", saved_sent: "Enviado a Descargas, en la carpeta {folder}.", saved_badge: "Descargado", saved_added: "guardado el {date}", saved_when: "descargado el {date}", saved_edit: "Editar", saved_edit_t: "Editar enlace guardado", saved_del: "Eliminar", saved_del_t: "¿Eliminar este enlace?", saved_del_text: "Sale de la lista. Esto no se puede deshacer.",
     upd_now: "Actualizar", upd_available: "Nueva versión {version} disponible", upd_downloading: "Descargando la versión {version}… {pct}", upd_launching: "Iniciando la versión {version}. La página vuelve en unos segundos.", upd_manual: "La versión {version} se descargó, pero tu loader no puede iniciarla. Envía /data/ps5dm/update/PS5-Download-Manager.elf con tu loader.", upd_error: "La versión {version} no se instaló: {error}", upd_now_t: "¿Actualizar a la {version}?", upd_now_text: "PS5 Download Manager descarga la versión nueva de GitHub y se reinicia. La página vuelve en unos segundos.", 
     upd_busy: "Espera a que terminen las descargas, extracciones e instalaciones y actualiza.",
+    tab_console: "Consola", con_status: "Estado", con_power: "Energía", con_open_now: "Abierto ahora", con_games: "Juegos instalados", con_reading: "Leyendo la PS5…", con_cpu: "CPU", con_soc: "Chip principal",
+    con_fan: "Ventilador", con_watts: "Chip y memoria", con_space: "Espacio libre", con_space_of: "{free} de {total}", con_close: "Cerrar", con_open: "Abrir", con_none_open: "No hay ningún juego abierto.",
+    con_no_others: "No hay otros juegos instalados.", con_no_games: "No se encontraron juegos instalados.", con_rest: "Modo reposo", con_off: "Apagar",
+    con_busy: "Espera a que terminen las descargas, las operaciones de archivos y las instalaciones.", con_pin_new: "Crear PIN", con_pin_change: "Cambiar PIN",
+    con_pin_scope: "El PIN protege solo las acciones de esta pestaña. Las descargas y los archivos siguen abiertos a quien esté en tu red.", con_pin_old: "PIN actual", con_pin_rule: "De 4 a 8 números.",
+    con_pin_why: "Se pide antes de abrir o cerrar un juego, poner en reposo y apagar.", con_pin_bad: "El PIN debe tener de 4 a 8 números.", con_pin_ask: "PIN",
+    con_pin_forgot: "¿Lo olvidaste? Abre esta pestaña en la propia PS5 y elige Cambiar PIN.", con_pin_wrong: "PIN incorrecto. Inténtalo de nuevo.", con_pin_wait: "Demasiados PIN incorrectos. Espera {s} s.",
+    con_pin_first: "Crea un PIN primero.", con_opening: "Abriendo {name}…", con_closing: "Cerrando {name}…", con_resting: "Entrando en reposo…", con_turning_off: "Apagando…", con_opened: "{name} está abierto.",
+    con_closed: "{name} se cerró.", con_ignored: "La PS5 aceptó la petición, pero no pasó nada ({code}).", con_failed: "La PS5 no ejecutó la petición ({code}).",
+    con_gone_rest: "La PS5 dejó de responder: debería estar en reposo.", con_gone_off: "La PS5 dejó de responder: debería estar apagada.", con_other_open: "Hay otro juego abierto",
+    con_other_open_text: "Cierra {name} primero. Lo que no se guardó en él se pierde.", con_open_t: "¿Abrir {name}?", con_open_text: "Se abre en la TV, sobre lo que haya en pantalla.",
+    con_close_t: "¿Cerrar {name}?", con_close_text: "El progreso no guardado se pierde.", con_rest_t: "¿Poner la PS5 en reposo?",
+    con_rest_text: "Esta página deja de responder hasta que la PS5 despierte. Quizá no puedas despertarla desde aquí.", con_off_t: "¿Apagar la PS5?",
+    con_off_text: "Alguien tendrá que encenderla en la consola y rehacer el jailbreak.", con_off_game: "El progreso no guardado en {name} se pierde.",
+    con_e_working: "La PS5 todavía está ejecutando la última petición.", con_e_firmware: "Este firmware no ofrece esa función.", con_e_gone: "Este juego no está instalado.",
+    con_e_closed: "Este juego ya no está abierto.",
     lang_name: "Español",
   },
   fr: {
@@ -1557,6 +1653,23 @@ const I18N = {
     tab_saved: "Enregistrés", save_later: "Garder pour plus tard", save_later_t: "Garder pour plus tard", save_later_text: "Le lien va dans l'onglet Enregistrés. Ajoutez une description pour savoir ce que c'est.", saved_new: "Enregistrer un lien", saved_note: "Description", saved_add: "Enregistrer", saved_list: "Liens enregistrés", saved_hint: "Télécharger utilise le dossier et les connexions choisis dans l'onglet Téléchargements.", saved_empty: "Aucun lien enregistré. Enregistrez-en un ici ou avec Garder pour plus tard dans l'onglet Téléchargements.", saved_ok: "Enregistré. Il est dans l'onglet Enregistrés.", saved_bad: "Seul un lien http, https ou magnet peut être enregistré.", saved_sent: "Envoyé aux Téléchargements, dans {folder}.", saved_badge: "Téléchargé", saved_added: "enregistré le {date}", saved_when: "téléchargé le {date}", saved_edit: "Modifier", saved_edit_t: "Modifier le lien enregistré", saved_del: "Supprimer", saved_del_t: "Supprimer ce lien ?", saved_del_text: "Il quitte la liste. Cette action est définitive.",
     upd_now: "Mettre à jour", upd_available: "Nouvelle version {version} disponible", upd_downloading: "Téléchargement de la version {version}… {pct}", upd_launching: "Démarrage de la version {version}. La page revient dans quelques secondes.", upd_manual: "La version {version} est téléchargée, mais votre loader ne peut pas la lancer. Envoyez /data/ps5dm/update/PS5-Download-Manager.elf avec votre loader.", upd_error: "La version {version} n'a pas été installée : {error}", upd_now_t: "Passer à la {version} ?", upd_now_text: "PS5 Download Manager télécharge la nouvelle version depuis GitHub et redémarre. La page revient dans quelques secondes.", 
     upd_busy: "Attendez la fin des téléchargements, extractions et installations, puis mettez à jour.",
+    tab_console: "Console", con_status: "État", con_power: "Alimentation", con_open_now: "Ouvert en ce moment", con_games: "Jeux installés", con_reading: "Lecture de la PS5…", con_cpu: "CPU",
+    con_soc: "Puce principale", con_fan: "Ventilateur", con_watts: "Puce et mémoire", con_space: "Espace libre", con_space_of: "{free} sur {total}", con_close: "Fermer", con_open: "Ouvrir",
+    con_none_open: "Aucun jeu n'est ouvert.", con_no_others: "Aucun autre jeu n'est installé.", con_no_games: "Aucun jeu installé n'a été trouvé.", con_rest: "Mode repos", con_off: "Éteindre",
+    con_busy: "Attendez la fin des téléchargements, des opérations sur les fichiers et des installations.", con_pin_new: "Créer un PIN", con_pin_change: "Changer le PIN",
+    con_pin_scope: "Le PIN ne protège que les actions de cet onglet. Les téléchargements et les fichiers restent ouverts à toute personne sur votre réseau.", con_pin_old: "PIN actuel",
+    con_pin_rule: "De 4 à 8 chiffres.", con_pin_why: "Il est demandé avant d'ouvrir ou de fermer un jeu, de passer en mode repos et d'éteindre.", con_pin_bad: "Le PIN doit avoir de 4 à 8 chiffres.",
+    con_pin_ask: "PIN", con_pin_forgot: "Oublié ? Ouvrez cet onglet sur la PS5 elle-même et choisissez Changer le PIN.", con_pin_wrong: "PIN incorrect. Réessayez.",
+    con_pin_wait: "Trop de PIN incorrects. Attendez {s} s.", con_pin_first: "Créez d'abord un PIN.", con_opening: "Ouverture de {name}…", con_closing: "Fermeture de {name}…",
+    con_resting: "Passage en mode repos…", con_turning_off: "Extinction…", con_opened: "{name} est ouvert.", con_closed: "{name} a été fermé.",
+    con_ignored: "La PS5 a accepté la demande, mais rien ne s'est passé ({code}).", con_failed: "La PS5 n'a pas exécuté la demande ({code}).",
+    con_gone_rest: "La PS5 ne répond plus : elle devrait être en mode repos.", con_gone_off: "La PS5 ne répond plus : elle devrait être éteinte.", con_other_open: "Un autre jeu est ouvert",
+    con_other_open_text: "Fermez d'abord {name}. Ce qui n'y a pas été sauvegardé est perdu.", con_open_t: "Ouvrir {name} ?", con_open_text: "Il s'ouvre sur la TV, par-dessus ce qui est à l'écran.",
+    con_close_t: "Fermer {name} ?", con_close_text: "La progression non sauvegardée est perdue.", con_rest_t: "Mettre la PS5 en mode repos ?",
+    con_rest_text: "Cette page ne répond plus jusqu'au réveil de la PS5. Vous ne pourrez peut-être pas la réveiller d'ici.", con_off_t: "Éteindre la PS5 ?",
+    con_off_text: "Quelqu'un devra l'allumer sur la console et refaire le jailbreak.", con_off_game: "La progression non sauvegardée dans {name} est perdue.",
+    con_e_working: "La PS5 exécute encore la dernière demande.", con_e_firmware: "Ce firmware ne propose pas cette fonction.", con_e_gone: "Ce jeu n'est pas installé.",
+    con_e_closed: "Ce jeu n'est plus ouvert.",
     lang_name: "Français",
   },
   de: {
@@ -1665,6 +1778,23 @@ const I18N = {
     tab_saved: "Gespeichert", save_later: "Für später speichern", save_later_t: "Für später speichern", save_later_text: "Der Link kommt in den Tab Gespeichert. Schreib eine Beschreibung dazu, damit du weißt, was es ist.", saved_new: "Link speichern", saved_note: "Beschreibung", saved_add: "Speichern", saved_list: "Gespeicherte Links", saved_hint: "Herunterladen nutzt den Ordner und die Verbindungen aus dem Tab Downloads.", saved_empty: "Keine gespeicherten Links. Speichere einen hier oder mit Für später speichern im Tab Downloads.", saved_ok: "Gespeichert. Er ist im Tab Gespeichert.", saved_bad: "Nur ein http-, https- oder Magnet-Link kann gespeichert werden.", saved_sent: "An Downloads geschickt, in {folder}.", saved_badge: "Heruntergeladen", saved_added: "gespeichert am {date}", saved_when: "heruntergeladen am {date}", saved_edit: "Bearbeiten", saved_edit_t: "Gespeicherten Link bearbeiten", saved_del: "Löschen", saved_del_t: "Diesen Link löschen?", saved_del_text: "Er verschwindet aus der Liste. Das kann nicht rückgängig gemacht werden.",
     upd_now: "Aktualisieren", upd_available: "Neue Version {version} verfügbar", upd_downloading: "Version {version} wird heruntergeladen… {pct}", upd_launching: "Version {version} wird gestartet. Die Seite ist in ein paar Sekunden zurück.", upd_manual: "Version {version} ist heruntergeladen, aber dein Loader kann sie nicht starten. Sende /data/ps5dm/update/PS5-Download-Manager.elf mit deinem Loader.", upd_error: "Version {version} wurde nicht installiert: {error}", upd_now_t: "Auf {version} aktualisieren?", upd_now_text: "PS5 Download Manager lädt die neue Version von GitHub und startet neu. Die Seite ist in ein paar Sekunden zurück.", 
     upd_busy: "Warte, bis Downloads, Entpacken und Installationen fertig sind, und aktualisiere dann.",
+    tab_console: "Konsole", con_status: "Status", con_power: "Energie", con_open_now: "Gerade geöffnet", con_games: "Installierte Spiele", con_reading: "PS5 wird gelesen…", con_cpu: "CPU", con_soc: "Hauptchip",
+    con_fan: "Lüfter", con_watts: "Chip und Speicher", con_space: "Freier Platz", con_space_of: "{free} von {total}", con_close: "Schließen", con_open: "Öffnen", con_none_open: "Kein Spiel ist geöffnet.",
+    con_no_others: "Keine weiteren Spiele installiert.", con_no_games: "Keine installierten Spiele gefunden.", con_rest: "Ruhemodus", con_off: "Ausschalten",
+    con_busy: "Warte, bis Downloads, Dateivorgänge und Installationen fertig sind.", con_pin_new: "PIN erstellen", con_pin_change: "PIN ändern",
+    con_pin_scope: "Die PIN schützt nur die Aktionen in diesem Tab. Downloads und Dateien bleiben für alle in deinem Netzwerk offen.", con_pin_old: "Aktuelle PIN", con_pin_rule: "4 bis 8 Ziffern.",
+    con_pin_why: "Sie wird abgefragt, bevor ein Spiel geöffnet oder geschlossen wird, vor dem Ruhemodus und vor dem Ausschalten.", con_pin_bad: "Die PIN braucht 4 bis 8 Ziffern.", con_pin_ask: "PIN",
+    con_pin_forgot: "Vergessen? Öffne diesen Tab auf der PS5 selbst und wähle PIN ändern.", con_pin_wrong: "Falsche PIN. Versuch es noch einmal.", con_pin_wait: "Zu viele falsche PINs. Warte {s} s.",
+    con_pin_first: "Erstelle zuerst eine PIN.", con_opening: "{name} wird geöffnet…", con_closing: "{name} wird geschlossen…", con_resting: "Wechsel in den Ruhemodus…", con_turning_off: "Wird ausgeschaltet…",
+    con_opened: "{name} ist geöffnet.", con_closed: "{name} wurde geschlossen.", con_ignored: "Die PS5 hat die Anfrage angenommen, aber nichts ist passiert ({code}).",
+    con_failed: "Die PS5 hat die Anfrage nicht ausgeführt ({code}).", con_gone_rest: "Die PS5 antwortet nicht mehr: Sie sollte im Ruhemodus sein.",
+    con_gone_off: "Die PS5 antwortet nicht mehr: Sie sollte aus sein.", con_other_open: "Ein anderes Spiel ist geöffnet",
+    con_other_open_text: "Schließe zuerst {name}. Was dort nicht gespeichert wurde, geht verloren.", con_open_t: "{name} öffnen?",
+    con_open_text: "Es öffnet sich auf dem Fernseher, über dem, was gerade zu sehen ist.", con_close_t: "{name} schließen?", con_close_text: "Nicht gespeicherter Fortschritt geht verloren.",
+    con_rest_t: "PS5 in den Ruhemodus versetzen?", con_rest_text: "Diese Seite antwortet nicht mehr, bis die PS5 aufwacht. Vielleicht kannst du sie von hier nicht aufwecken.", con_off_t: "PS5 ausschalten?",
+    con_off_text: "Jemand muss sie an der Konsole einschalten und den Jailbreak neu machen.", con_off_game: "Nicht gespeicherter Fortschritt in {name} geht verloren.",
+    con_e_working: "Die PS5 führt noch die letzte Anfrage aus.", con_e_firmware: "Diese Firmware bietet das nicht an.", con_e_gone: "Dieses Spiel ist nicht installiert.",
+    con_e_closed: "Dieses Spiel ist nicht mehr geöffnet.",
     lang_name: "Deutsch",
   },
   ru: {
@@ -1773,6 +1903,21 @@ const I18N = {
     tab_saved: "Сохранённые", save_later: "Сохранить на потом", save_later_t: "Сохранить на потом", save_later_text: "Ссылка попадёт во вкладку «Сохранённые». Добавьте описание, чтобы не забыть, что это.", saved_new: "Сохранить ссылку", saved_note: "Описание", saved_add: "Сохранить", saved_list: "Сохранённые ссылки", saved_hint: "Загрузка берёт папку и число соединений из вкладки «Загрузки».", saved_empty: "Сохранённых ссылок нет. Сохраните здесь или кнопкой «Сохранить на потом» во вкладке «Загрузки».", saved_ok: "Сохранено. Ссылка во вкладке «Сохранённые».", saved_bad: "Сохранить можно только одну ссылку http, https или magnet.", saved_sent: "Отправлено в «Загрузки», в папку {folder}.", saved_badge: "Загружено", saved_added: "сохранено {date}", saved_when: "загружено {date}", saved_edit: "Изменить", saved_edit_t: "Изменить сохранённую ссылку", saved_del: "Удалить", saved_del_t: "Удалить эту ссылку?", saved_del_text: "Она исчезнет из списка. Это нельзя отменить.",
     upd_now: "Обновить", upd_available: "Доступна новая версия {version}", upd_downloading: "Загрузка версии {version}… {pct}", upd_launching: "Запуск версии {version}. Страница вернётся через несколько секунд.", upd_manual: "Версия {version} загружена, но ваш загрузчик не может её запустить. Отправьте /data/ps5dm/update/PS5-Download-Manager.elf через ваш загрузчик.", upd_error: "Версия {version} не установлена: {error}", upd_now_t: "Обновить до {version}?", upd_now_text: "PS5 Download Manager загрузит новую версию с GitHub и перезапустится. Страница вернётся через несколько секунд.", 
     upd_busy: "Дождитесь окончания загрузок, распаковки и установок, затем обновите.",
+    tab_console: "Консоль", con_status: "Состояние", con_power: "Питание", con_open_now: "Сейчас открыто", con_games: "Установленные игры", con_reading: "Чтение данных PS5…", con_cpu: "CPU",
+    con_soc: "Главный чип", con_fan: "Вентилятор", con_watts: "Чип и память", con_space: "Свободно", con_space_of: "{free} из {total}", con_close: "Закрыть", con_open: "Открыть",
+    con_none_open: "Нет открытых игр.", con_no_others: "Других установленных игр нет.", con_no_games: "Установленные игры не найдены.", con_rest: "Режим покоя", con_off: "Выключить",
+    con_busy: "Дождитесь окончания загрузок, операций с файлами и установок.", con_pin_new: "Создать PIN", con_pin_change: "Сменить PIN",
+    con_pin_scope: "PIN защищает только действия на этой вкладке. Загрузки и файлы остаются открытыми для всех в вашей сети.", con_pin_old: "Текущий PIN", con_pin_rule: "От 4 до 8 цифр.",
+    con_pin_why: "Он нужен, чтобы открыть или закрыть игру, перейти в режим покоя и выключить консоль.", con_pin_bad: "PIN должен содержать от 4 до 8 цифр.", con_pin_ask: "PIN",
+    con_pin_forgot: "Забыли? Откройте эту вкладку на самой PS5 и выберите «Сменить PIN».", con_pin_wrong: "Неверный PIN. Попробуйте ещё раз.", con_pin_wait: "Слишком много неверных PIN. Подождите {s} с.",
+    con_pin_first: "Сначала создайте PIN.", con_opening: "Открывается {name}…", con_closing: "Закрывается {name}…", con_resting: "Переход в режим покоя…", con_turning_off: "Выключение…",
+    con_opened: "Игра {name} открыта.", con_closed: "Игра {name} закрыта.", con_ignored: "PS5 приняла запрос, но ничего не произошло ({code}).", con_failed: "PS5 не выполнила запрос ({code}).",
+    con_gone_rest: "PS5 перестала отвечать: она должна быть в режиме покоя.", con_gone_off: "PS5 перестала отвечать: она должна быть выключена.", con_other_open: "Открыта другая игра",
+    con_other_open_text: "Сначала закройте {name}. Всё, что в ней не сохранено, пропадёт.", con_open_t: "Открыть {name}?", con_open_text: "Игра откроется на телевизоре поверх того, что на экране.",
+    con_close_t: "Закрыть {name}?", con_close_text: "Несохранённый прогресс пропадёт.", con_rest_t: "Перевести PS5 в режим покоя?",
+    con_rest_text: "Эта страница не будет отвечать, пока PS5 не проснётся. Возможно, разбудить её отсюда не получится.", con_off_t: "Выключить PS5?",
+    con_off_text: "Кому-то придётся включить её на самой консоли и заново сделать джейлбрейк.", con_off_game: "Несохранённый прогресс в {name} пропадёт.", con_e_working: "PS5 ещё выполняет предыдущий запрос.",
+    con_e_firmware: "В этой прошивке такой функции нет.", con_e_gone: "Эта игра не установлена.", con_e_closed: "Эта игра уже не открыта.",
     lang_name: "Русский",
   },
   ja: {
@@ -1881,6 +2026,17 @@ const I18N = {
     tab_saved: "保存済み", save_later: "あとで保存", save_later_t: "あとでダウンロード", save_later_text: "リンクは「保存済み」タブに入ります。何のリンクかわかるように説明を書いてください。", saved_new: "リンクを保存", saved_note: "説明", saved_add: "保存", saved_list: "保存したリンク", saved_hint: "ダウンロードには「ダウンロード」タブで選んだフォルダと接続数を使います。", saved_empty: "保存したリンクはありません。ここで保存するか、「ダウンロード」タブの「あとで保存」を使ってください。", saved_ok: "保存しました。「保存済み」タブにあります。", saved_bad: "保存できるのは http、https、magnet のリンク 1 つだけです。", saved_sent: "ダウンロードに送りました（{folder}）。", saved_badge: "ダウンロード済み", saved_added: "{date} に保存", saved_when: "{date} にダウンロード", saved_edit: "編集", saved_edit_t: "保存したリンクを編集", saved_del: "削除", saved_del_t: "このリンクを削除しますか？", saved_del_text: "リストから消えます。元に戻せません。",
     upd_now: "アップデート", upd_available: "新しいバージョン {version} があります", upd_downloading: "バージョン {version} をダウンロード中… {pct}", upd_launching: "バージョン {version} を起動しています。数秒でページが戻ります。", upd_manual: "バージョン {version} をダウンロードしましたが、ローダーが起動できません。ローダーで /data/ps5dm/update/PS5-Download-Manager.elf を送信してください。", upd_error: "バージョン {version} をインストールできませんでした: {error}", upd_now_t: "{version} にアップデートしますか？", upd_now_text: "PS5 Download Manager が GitHub から新しいバージョンをダウンロードして再起動します。数秒でページが戻ります。", 
     upd_busy: "ダウンロード、展開、インストールが終わるのを待ってからアップデートしてください。",
+    tab_console: "本体", con_status: "状態", con_power: "電源", con_open_now: "起動中", con_games: "インストール済みのゲーム", con_reading: "PS5 を読み取り中…", con_cpu: "CPU", con_soc: "メインチップ", con_fan: "ファン", con_watts: "チップとメモリ",
+    con_space: "空き容量", con_space_of: "{total} 中 {free}", con_close: "終了", con_open: "起動", con_none_open: "起動中のゲームはありません。", con_no_others: "ほかにインストール済みのゲームはありません。", con_no_games: "インストール済みのゲームが見つかりません。",
+    con_rest: "レストモード", con_off: "電源を切る", con_busy: "ダウンロード、ファイル操作、インストールが終わるまでお待ちください。", con_pin_new: "PIN を作成", con_pin_change: "PIN を変更",
+    con_pin_scope: "PIN で保護されるのはこのタブの操作だけです。ダウンロードとファイルは、同じネットワークの誰でも操作できます。", con_pin_old: "現在の PIN", con_pin_rule: "4〜8 桁の数字。", con_pin_why: "ゲームの起動と終了、レストモード、電源を切る前に入力します。",
+    con_pin_bad: "PIN は 4〜8 桁の数字にしてください。", con_pin_ask: "PIN", con_pin_forgot: "忘れた場合は、PS5 本体でこのタブを開き「PIN を変更」を選んでください。", con_pin_wrong: "PIN が違います。もう一度入力してください。", con_pin_wait: "PIN の間違いが多すぎます。{s} 秒お待ちください。",
+    con_pin_first: "先に PIN を作成してください。", con_opening: "{name} を起動中…", con_closing: "{name} を終了中…", con_resting: "レストモードに移行中…", con_turning_off: "電源を切っています…", con_opened: "{name} を起動しました。",
+    con_closed: "{name} を終了しました。", con_ignored: "PS5 は要求を受け付けましたが、何も起きませんでした ({code})。", con_failed: "PS5 は要求を実行しませんでした ({code})。", con_gone_rest: "PS5 の応答がなくなりました。レストモードになったはずです。",
+    con_gone_off: "PS5 の応答がなくなりました。電源が切れたはずです。", con_other_open: "別のゲームが起動中です", con_other_open_text: "先に {name} を終了してください。保存していない内容は失われます。", con_open_t: "{name} を起動しますか?", con_open_text: "テレビの画面の上に起動します。",
+    con_close_t: "{name} を終了しますか?", con_close_text: "保存していない進行状況は失われます。", con_rest_t: "PS5 をレストモードにしますか?", con_rest_text: "PS5 が復帰するまで、このページは応答しません。ここから復帰させられない場合があります。", con_off_t: "PS5 の電源を切りますか?",
+    con_off_text: "本体で電源を入れ、ジェイルブレイクをやり直す必要があります。", con_off_game: "{name} の保存していない進行状況は失われます。", con_e_working: "PS5 は前の要求を実行中です。", con_e_firmware: "このファームウェアでは使えません。", con_e_gone: "このゲームはインストールされていません。",
+    con_e_closed: "このゲームはもう起動していません。",
     lang_name: "日本語",
   },
 };
@@ -1927,6 +2083,7 @@ function applyLang() {
   if ($("quick-settings")) { $("quick-settings").title = t("quick_settings"); $("quick-settings").setAttribute("aria-label", t("quick_settings")); }
   renderDownloads(); renderHistory(); renderExtractions(); renderFaq(); renderFs(); renderPkg(); renderCatch(); renderSaved(); settingsShown = ""; renderSettings();
   tbKeyShown = tbListShown = ""; renderTorbox();
+  if (con) renderConsole();
 }
 
 function fmtBytes(n) {
@@ -2420,7 +2577,8 @@ function modal(opts) {
     let input = null;
     if (opts.input !== undefined) {
       input = opts.multiline ? el("textarea") : el("input");
-      if (!opts.multiline) input.type = "text";
+      if (!opts.multiline) input.type = opts.pin ? "password" : "text";
+      if (opts.pin) input.inputMode = "numeric";
       input.value = opts.input; input.spellcheck = false;
       input.setAttribute("autocapitalize", "off"); input.setAttribute("autocorrect", "off"); input.setAttribute("autocomplete", "off");
       if (opts.placeholder) input.placeholder = opts.placeholder;
@@ -2481,11 +2639,12 @@ document.addEventListener("focusin", function (e) {
 let tab = "dl";
 function showTab(name) {
   tab = name;
-  ["dl", "saved", "fs", "pkg", "help", "log"].forEach(function (n) { $("page-" + n).hidden = n !== name; if ($("tab-" + n)) $("tab-" + n).classList.toggle("sel", n === name); });
+  ["dl", "saved", "fs", "pkg", "con", "help", "log"].forEach(function (n) { $("page-" + n).hidden = n !== name; if ($("tab-" + n)) $("tab-" + n).classList.toggle("sel", n === name); });
   $("foot").hidden = name === "log";
   if (name === "fs") openFolder(fsPath || store("ps5dm.fs") || "");
   if (name === "pkg") { scanPkg(); }
   if (name === "saved") loadSaved();
+  if (name === "con") loadConsole();
   if (name === "log") loadLog(true);
 }
 $("tab-dl").onclick = function () { showTab("dl"); };
@@ -2495,7 +2654,9 @@ window.addEventListener("scroll", function () { $("scroll-more").classList.toggl
 $("tab-saved").onclick = function () { showTab("saved"); };
 $("tab-fs").onclick = function () { showTab("fs"); };
 $("tab-pkg").onclick = function () { showTab("pkg"); };
+$("tab-con").onclick = function () { showTab("con"); };
 $("tab-help").onclick = function () { showTab("help"); };
+$("help-foot").onclick = function () { showTab("help"); window.scrollTo(0, 0); };
 $("show-log").onclick = function () { showTab("log"); window.scrollTo(0, 0); };
 $("quick-settings").onclick = function () {
   const s = (state && state.settings) || {}, wrap = el("div");
@@ -2577,7 +2738,8 @@ async function poll() {
     if (tab === "dl" || dlEnded || autoInst) loadHistory();
     if (tab === "dl") loadExtractions();
     if (tab === "pkg") loadPkg();
-  } catch (e) { /* offline: the next poll tries again */ }
+    if (tab === "con") loadConsole();
+  } catch (e) { if (tab === "con") consoleGone(); /* offline: the next poll tries again */ }
 }
 
 /* ---------- speed limit and favourite folders ---------- */
@@ -3299,6 +3461,7 @@ async function autoInstallPkg(path) {
 /* The payload's errors are English and technical: each rule turns one into what the user can do about it.
  * Each gives [key, vars] or null; the first that matches wins. Unknown errors stay as they are. */
 const ERR_RULES = [
+  function (s) { const m = /^too many wrong PINs: wait (\d+) s$/.exec(s); return m && ["con_pin_wait", { s: m[1] }]; },
   function (s, ctx) { const m = /^not enough space(?: on the PS5)?: needs (.+), (.+) free$/.exec(s); return m && [ctx === "extract" ? "e_space_extract" : "no_space", { need: m[1], free: m[2] }]; },
   function (s) { const m = /^(.+) answered HTTP (\d+)$/.exec(s); if (!m || m[1] === "TorBox") return null; const c = +m[2];
     return [c === 401 || c === 403 ? "e_http_denied" : c === 404 || c === 410 ? "e_http_gone" : c === 429 || c === 509 ? "e_http_limit" : c >= 500 ? "e_http_server" : "e_http_other", { host: m[1], code: c }]; },
@@ -3337,7 +3500,16 @@ const ERR_EXACT = [
   [/^TorBox did not accept this key$/, "tb_bad_key"],
   [/^this is not a TorBox key/, "tb_not_key"],
   [/^the torrent is no longer in the TorBox account$/, "tb_gone"],
-  [/^the code expired/, "tb_auth_expired"]
+  [/^the code expired/, "tb_auth_expired"],
+  [/^wrong PIN$/, "con_pin_wrong"],
+  [/^the PIN needs/, "con_pin_bad"],
+  [/^set a PIN first$/, "con_pin_first"],
+  [/^the PS5 is still carrying out/, "con_e_working"],
+  [/^this firmware does not offer it$/, "con_e_firmware"],
+  [/^wait for the downloads, file operations/, "con_busy"],
+  [/^this game is not installed$/, "con_e_gone"],
+  [/^another game is open/, "con_other_open"],
+  [/^this game is not open any more$/, "con_e_closed"]
 ];
 /* ctx "extract" says the space was asked for by an extraction */
 function errText(s, ctx) {
@@ -3452,6 +3624,137 @@ function renderPkg() {
 }
 $("pkg-scan").onclick = scanPkg;
 $("pkg-other").onclick = function () { showTab("fs"); };
+
+/* ---------- the console: readings, games, rest and power ---------- */
+/* The PIN stays in this page's memory only: closing or reloading the page forgets it */
+let con = null, conPin = "", conMine = 0, conPower = "", conBusy = false;
+function conMsg(text, cls) { $("con-msg-card").hidden = !text; $("con-msg").textContent = text || ""; $("con-msg").className = "msg" + (cls ? " " + cls : ""); }
+async function loadConsole() {
+  if (conBusy) return;
+  conBusy = true;
+  try { con = await api("GET", "/api/console"); renderConsole(); } catch (e) { consoleGone(); } finally { conBusy = false; }
+}
+/* No answer from the PS5: what was wanted, after a request to rest or turn off */
+function consoleGone() {
+  if (conPower) conMsg(t(conPower === "rest" ? "con_gone_rest" : "con_gone_off"), "ok");
+  else conMsg(t("offline"), "bad");
+}
+function conGame(g, btn) {
+  const box = el("div", "dl con-game"), head = el("div", "pkg-head"), name = el("div", "name");
+  box.setAttribute("data-key", g.title_id);
+  if (g.icon) {
+    const img = el("img", "cover");
+    img.alt = ""; img.setAttribute("loading", "lazy");
+    img.src = "/api/console/icon?title=" + encodeURIComponent(g.title_id) + "&v=" + encodeURIComponent(g.version);
+    head.appendChild(img);
+  }
+  name.appendChild(el("span", "", g.name));
+  name.appendChild(el("p", "hint", g.title_id + (g.version ? " · " + g.version : "")));
+  head.appendChild(name); head.appendChild(btn); box.appendChild(head);
+  return box;
+}
+function renderConsole() {
+  const c = con, status = el("div"), power = el("div"), open = el("div"), games = el("div");
+  const working = c.action.state === "queued" || c.action.state === "running";
+  const deg = function (v) { return v === null ? "–" : v + " °C"; };
+  if (!c.read) status.appendChild(el("p", "empty", t("con_reading")));
+  else {
+    const st = el("div", "stats");
+    st.appendChild(stat(t("con_cpu"), deg(c.cpu)));
+    st.appendChild(stat(t("con_soc"), deg(c.soc)));
+    st.appendChild(stat(t("con_fan"), c.fan === null ? "–" : c.fan + "%"));
+    st.appendChild(stat(t("con_watts"), c.watts === null ? "–" : c.watts + " W"));
+    if (c.free >= 0) st.appendChild(stat(t("con_space"), t("con_space_of", { free: fmtBytes(c.free), total: fmtBytes(c.total) })));
+    status.appendChild(st);
+  }
+  if (c.open) {
+    const b = actionBtn(t("con_close"), function () { closeGame(c.open); }, "danger");
+    b.disabled = working;
+    open.appendChild(conGame(c.open, b));
+  } else open.appendChild(el("p", "empty", t(c.read ? "con_none_open" : "con_reading")));
+  c.games.forEach(function (g) {
+    if (c.open && g.title_id === c.open.title_id) return;
+    const b = actionBtn(t("con_open"), function () { openGame(g); }, "primary");
+    b.disabled = working;
+    games.appendChild(conGame(g, b));
+  });
+  if (!games.firstChild) games.appendChild(el("p", "empty", t(!c.listed ? "con_reading" : c.open ? "con_no_others" : "con_no_games")));
+  const row = el("div", "actions"), rest = actionBtn(t("con_rest"), function () { powerAsk("rest"); }), off = actionBtn(t("con_off"), function () { powerAsk("off"); }, "danger");
+  rest.disabled = off.disabled = working || c.busy;
+  row.appendChild(rest); row.appendChild(off);
+  power.appendChild(row);
+  if (c.busy) power.appendChild(el("p", "hint", t("con_busy")));
+  const pinRow = el("div", "actions");
+  pinRow.appendChild(actionBtn(t(c.pin ? "con_pin_change" : "con_pin_new"), function () { newPin(); }));
+  power.appendChild(pinRow);
+  power.appendChild(el("p", "hint", t("con_pin_scope")));
+  redraw($("con-status"), status); redraw($("con-open"), open); redraw($("con-games"), games); redraw($("con-power"), power);
+  const a = c.action, v = { name: a.title, code: a.code };
+  if (!conMine || a.id !== conMine) { conMsg(""); return; }
+  const isPower = a.what === "rest" || a.what === "off";
+  if (working) conMsg(t(a.what === "open" ? "con_opening" : a.what === "close" ? "con_closing" : a.what === "rest" ? "con_resting" : "con_turning_off", v));
+  else {
+    conPower = "";
+    if (a.state === "ignored") conMsg(t("con_ignored", v), "bad");
+    else if (a.state === "failed") conMsg(t("con_failed", v), "bad");
+    else conMsg(isPower ? "" : t(a.what === "open" ? "con_opened" : "con_closed", v), "ok");
+  }
+}
+const PIN_BAD = "con_pin_bad";
+/* Creates or changes the PIN. On the PS5 itself the old one is not asked: that is how a forgotten one is replaced */
+async function newPin() {
+  let old = conPin;
+  if (con && con.pin && !TV && !old) {
+    old = await modal({ title: t("con_pin_old"), input: "", pin: true, maxlength: 8, no: t("cancel") });
+    if (old === null) return false;
+  }
+  let hint = t("con_pin_rule");
+  for (;;) {
+    const pin = await modal({ title: t(con && con.pin ? "con_pin_change" : "con_pin_new"), text: t("con_pin_why"), input: "", pin: true, maxlength: 8, hint: hint, yes: t("saved_add"), no: t("cancel") });
+    if (pin === null) return false;
+    if (!/^[0-9]{4,8}$/.test(pin)) { hint = t(PIN_BAD); continue; }
+    try { await api("POST", "/api/console/pin", { pin: old, "new": pin }); } catch (e) {
+      conPin = "";
+      await modal({ title: errText(e.message), no: null });
+      return false;
+    }
+    conPin = pin;
+    await loadConsole();
+    return true;
+  }
+}
+/* Sends an action, asking for the PIN when this page does not have it yet */
+async function conSend(path, body) {
+  if (con && !con.pin && !(await newPin())) return;
+  let hint = t("con_pin_forgot");
+  for (;;) {
+    if (!conPin) {
+      const pin = await modal({ title: t("con_pin_ask"), input: "", pin: true, maxlength: 8, hint: hint, no: t("cancel") });
+      if (pin === null) return;
+      conPin = pin;
+    }
+    try { await api("POST", "/api/console/" + path, Object.assign({ pin: conPin }, body || {})); break; } catch (e) {
+      if (e.message === "wrong PIN") { conPin = ""; hint = t("con_pin_wrong"); continue; }
+      if (/^too many wrong PINs/.test(e.message)) conPin = "";
+      await modal({ title: errText(e.message), no: null });
+      return;
+    }
+  }
+  if (path === "rest" || path === "off") conPower = path;
+  window.scrollTo(0, 0);
+  try { con = await api("GET", "/api/console"); conMine = con.action.id; renderConsole(); } catch (e) { consoleGone(); }
+}
+async function openGame(g) {
+  if (con.open) { await modal({ title: t("con_other_open"), text: t("con_other_open_text", { name: con.open.name }), no: null }); return; }
+  if (await modal({ title: t("con_open_t", { name: g.name }), text: t("con_open_text"), yes: t("con_open") })) conSend("open", { title_id: g.title_id });
+}
+async function closeGame(g) {
+  if (await modal({ title: t("con_close_t", { name: g.name }), text: t("con_close_text"), yes: t("con_close"), danger: true })) conSend("close", { title_id: g.title_id });
+}
+async function powerAsk(what) {
+  const text = t(what === "rest" ? "con_rest_text" : "con_off_text") + (con.open && what === "off" ? " " + t("con_off_game", { name: con.open.name }) : "");
+  if (await modal({ title: t(what === "rest" ? "con_rest_t" : "con_off_t"), text: text, yes: t(what === "rest" ? "con_rest" : "con_off"), danger: true })) conSend(what);
+}
 
 /* ---------- the page of a site, open on the PS5 ---------- */
 function openPage(id) { act(function () { return api("POST", "/api/catch", { download: id }); }); }

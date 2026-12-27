@@ -6,6 +6,7 @@
 #include <stddef.h>
 
 #define SETTINGS_KEY_MAX 128
+#define SETTINGS_PIN_MAX 16
 
 /* Loads state_dir/settings.json. */
 void settings_init(const char *state_dir);
@@ -45,6 +46,12 @@ void settings_set_pkg_auto_delete(int on);
 
 /* Changes and saves whether finished PKG downloads auto-install after a countdown. */
 void settings_set_pkg_auto_install(int on);
+
+/* Copies the PIN of the Console tab ("" for none). Returns 1 when there is one. */
+int settings_console_pin(char *out, size_t n);
+
+/* Saves it. */
+void settings_set_console_pin(const char *pin);
 
 /* 1 when the page should ask for support: after `downloads` finished downloads, and not before the date last set. now in seconds. */
 int settings_support_due(int downloads, long long now);

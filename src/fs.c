@@ -144,11 +144,18 @@ int fs_is_root(const char *resolved)
     return 0;
 }
 
-long long fs_free_bytes(const char *path)
+long long fs_space(const char *path, long long *total)
 {
     struct statvfs sv;
     if (statvfs(path, &sv) != 0) return -1;
+    *total = (long long)sv.f_blocks * (long long)sv.f_frsize;
     return (long long)sv.f_bavail * (long long)sv.f_frsize;
+}
+
+long long fs_free_bytes(const char *path)
+{
+    long long total;
+    return fs_space(path, &total);
 }
 
 void fs_roots_json(jb_t *b)

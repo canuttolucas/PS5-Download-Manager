@@ -1,4 +1,5 @@
 #include "catch.h"
+#include "console.h"
 #include "dl.h"
 #include "exhistory.h"
 #include "fs.h"
@@ -250,6 +251,7 @@ int main(void)
     if (!dl_init(STATE_DIR)) log_line("main: the download queue did not start");
     if (!pkg_init(STATE_DIR)) log_line("main: the package installer did not start");
     if (!tb_init(STATE_DIR)) log_line("main: TorBox did not start");
+    if (!console_init(console_busy)) log_line("main: the Console tab did not start");
     log_step("starting the page");
     if (!web_init(PSDM_PORT, LOG_PATH)) log_line("main: the page did not start");
     upd_init(STATE_DIR, console_busy);
@@ -287,6 +289,7 @@ int main(void)
     fs_stop();
     pkg_stop();
     web_cleanup();
+    console_stop();
     unlink(PID_FILE);
     /* A copy replaced by a newer one says nothing: its "stopped" came after the new copy's "running",
      * and read as the new one stopping (PS5, 10 Dec) */

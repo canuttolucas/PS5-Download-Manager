@@ -1,5 +1,6 @@
 #include "pkg.h"
 #include "fs.h"
+#include "launcher.h"
 #include "log.h"
 #include "ui_text.h"
 #include "util.h"
@@ -279,21 +280,21 @@ static int title_icon_path(const char *title_id, char *out, size_t n)
     return 0;
 }
 
-static unsigned char *title_icon(const char *title_id, size_t *len)
+unsigned char *pkg_title_icon(const char *title_id, size_t *len)
 {
     char path[96];
     return title_icon_path(title_id, path, sizeof(path)) ? read_png_file(path, len) : NULL;
 }
 
-/* What a game folder says about itself in sce_sys/param.json (PS5) or param.sfo (PS4). 0 when it is no game. */
-static int read_game_dir(const char *dir, pkg_info_t *info)
+/* What the param.json (PS5) or param.sfo (PS4) in dir says. 0 when there is none with a title ID. */
+static int read_params(const char *dir, pkg_info_t *info)
 {
     static const char *const names[] = { "param.json", "param.sfo" };
     char path[FS_PATH_MAX + 32], category[8];
     struct stat st;
     memset(info, 0, sizeof(*info));
     for (int i = 0; i < 2; i++) {
-        snprintf(path, sizeof(path), "%s/sce_sys/%s", dir, names[i]);
+        snprintf(path, sizeof(path), "%s/%s", dir, names[i]);
         if (stat(path, &st) != 0 || !S_ISREG(st.st_mode) || st.st_size <= 0 || st.st_size > PARAM_MAX) continue;
         FILE *f = fopen(path, "rb");
         unsigned char *b = f ? calloc(1, (size_t)st.st_size + 1) : NULL;
@@ -305,16 +306,31 @@ static int read_game_dir(const char *dir, pkg_info_t *info)
         if (f) fclose(f);
         if (info->title_id[0]) break;
     }
-    if (!info->title_id[0]) return 0;
+    return info->title_id[0] != 0;
+}
+
+/* What a game folder says about itself in its sce_sys. 0 when it is no game. */
+static int read_game_dir(const char *dir, pkg_info_t *info)
+{
+    char path[FS_PATH_MAX + 32];
+    struct stat st;
+    snprintf(path, sizeof(path), "%s/sce_sys", dir);
+    if (!read_params(path, info)) return 0;
     snprintf(path, sizeof(path), "%s/sce_sys/icon0.png", dir);
     info->icon = stat(path, &st) == 0 && S_ISREG(st.st_mode) && st.st_size > 8;
     return 1;
 }
 
-/* 1 when the game is installed on the PS5 (its own storage or an extended drive), with its version when it says */
+/* Where installed games are: the PS5's own storage and the extended drives */
+#ifdef __PROSPERO__
+static const char *const bases[] = { "/user/app/", "/system_ex/app/", "/mnt/ext0/user/app/", "/mnt/ext1/user/app/" };
+#else
+static const char *const bases[] = { "ps5dm-titles/" };
+#endif
+
+/* 1 when the game is installed on the PS5, with its version when it says */
 static int installed_title(const char *title_id, char *version, size_t n)
 {
-    static const char *const bases[] = { "/user/app/", "/system_ex/app/", "/mnt/ext0/user/app/", "/mnt/ext1/user/app/" };
     char dir[64], path[96];
     struct stat st;
     version[0] = 0;
@@ -330,6 +346,44 @@ static int installed_title(const char *title_id, char *version, size_t n)
         if (stat(path, &st) == 0) return 1;
     }
     return 0;
+}
+
+int pkg_title_ok(const char *title_id)
+{
+    return title_id_ok(title_id) && strncmp(title_id, "NPXS", 4) != 0;
+}
+
+/* What the PS5 keeps about an installed game: in its own folder, or in the menu's copy (appmeta) when the
+ * game is only a mounted image. Without either the title ID is all there is. */
+static void read_title(const char *base, const char *title_id, pkg_info_t *info)
+{
+    static const char *const metas[] = { "/user/appmeta/%s", "/user/appmeta/external/%s", "/system_data/priv/appmeta/%s" };
+    char dir[96], icon[96];
+    snprintf(dir, sizeof(dir), "%s%s", base, title_id);
+    int ok = read_game_dir(dir, info);
+    for (size_t i = 0; !ok && i < sizeof(metas) / sizeof(metas[0]); i++) {
+        snprintf(dir, sizeof(dir), metas[i], title_id);
+        ok = read_params(dir, info);
+    }
+    /* The folder's name is what the PS5 opens it by, whatever the file inside says */
+    snprintf(info->title_id, sizeof(info->title_id), "%s", title_id);
+    info->icon = title_icon_path(title_id, icon, sizeof(icon));
+}
+
+int pkg_titles(pkg_info_t *out, int max)
+{
+    int n = 0;
+    for (size_t i = 0; i < sizeof(bases) / sizeof(bases[0]); i++) {
+        DIR *d = opendir(bases[i]);
+        struct dirent *e;
+        while (d && n < max && (e = readdir(d)) != NULL) {
+            int seen = !pkg_title_ok(e->d_name) || !strcmp(e->d_name, LAUNCHER_TITLE_ID);
+            for (int k = 0; !seen && k < n; k++) seen = !strcmp(out[k].title_id, e->d_name);
+            if (!seen) read_title(bases[i], e->d_name, &out[n++]);
+        }
+        if (d) closedir(d);
+    }
+    return n;
 }
 
 unsigned char *pkg_icon(const char *path, size_t *len)
@@ -351,7 +405,7 @@ unsigned char *pkg_icon(const char *path, size_t *len)
     } else {
         return NULL;
     }
-    return b ? b : title_icon(info.title_id, len);
+    return b ? b : pkg_title_icon(info.title_id, len);
 }
 
 void pkg_games_json(const char *dir, jb_t *b)

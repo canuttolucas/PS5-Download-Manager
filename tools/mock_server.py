@@ -66,6 +66,10 @@ FOUND = [pkg("/data/homebrew/store.pkg", "Homebrew Store", "game", 48 * 1024 ** 
 # Game folders, as /api/pkg/games tells them
 GAMES = {"/data/homebrew": [{"path": "/data/homebrew/Homebrew Store", "name": "Homebrew Store", "title_id": "LAPY20001",
                              "content_id": "", "version": "01.000.000", "kind": "game", "size": 0, "icon": True}]}
+TITLES = [{"title_id": "PPSA01234", "name": "Big Game", "version": "01.004.000", "icon": True},
+          {"title_id": "CUSA00001", "name": "Kart Adventures: The Very Long Name of a Racing Game", "version": "01.12", "icon": True},
+          {"title_id": "PPSA09999", "name": "Space Racer", "version": "", "icon": False}]
+CON = {"pin": "", "open": None, "id": 0, "what": "", "title": "", "state": "", "at": 0, "wrong": 0, "wait": 0}
 ICON = ROOT / "assets" / "launcher" / "icon0.png"
 PKG_FREE = 42 * GB  # free on the console, for the installations
 INSTALLS = [dict(pkg("/mnt/usb0/backup/old.pkg", "Old Homebrew", "game", 3 * GB), id=1, state="failed", time=int(START), got=0, total=0,
@@ -244,6 +248,10 @@ class H(BaseHTTPRequestHandler):
                 if any(f["path"] == path and f["icon"] for f in FOUND) or any(g["path"] == path for gs in GAMES.values() for g in gs):
                     return self.send(200, ICON.read_bytes(), "image/png")
                 return self.send(404, "no picture", "text/plain")
+            if u.path == "/api/console":
+                return self.send(200, self.console())
+            if u.path == "/api/console/icon":
+                return self.send(200, ICON.read_bytes(), "image/png")
             if u.path == "/api/pkg":
                 return self.send(200, {"installs": INSTALLS, "free": PKG_FREE, "margin": 512 * 1024 ** 2, "scanning": False, "scanned": SCANNED, "found": FOUND if SCANNED else []})
             if u.path == "/api/fs/roots":
@@ -252,6 +260,42 @@ class H(BaseHTTPRequestHandler):
                 data = listing(q.get("path", [""])[0])
                 return self.send(200, data) if data else self.send(409, {"ok": False, "error": "folder outside the allowed drives"})
         self.send(404, "not found", "text/plain")
+
+    def console(self):
+        """The payload's /api/console, over a pretend PS5 that ignores rest and power off."""
+        c = CON
+        if c["state"] in ("queued", "running") and time.time() - c["at"] > 2:
+            if c["what"] in ("open", "close"):
+                c["state"], c["open"] = "done", c["title"] if c["what"] == "open" else None
+            else:
+                c["state"] = "ignored"
+        find = lambda i: next((x for x in TITLES if x["title_id"] == i), None)
+        return {"read": True, "pin": bool(c["pin"]), "busy": any(d["state"] in ("running", "queued") for d in DOWNLOADS), "cpu": 58, "soc": 61, "fan": 27, "watts": None,
+                "free": 212 * GB, "total": 825 * GB, "open": find(c["open"]), "listed": True, "games": TITLES,
+                "action": {"id": c["id"], "what": c["what"], "state": c["state"], "code": "0x00000000", "title": (find(c["title"]) or {"name": ""})["name"]}}
+
+    def console_post(self, what, b):
+        c, bad = CON, lambda e: self.send(409, {"ok": False, "error": e})
+        local = (self.headers.get("Host") or "").startswith("127.")
+        if c["pin"] and not (what == "pin" and local):
+            if time.time() < c["wait"]:
+                return bad("too many wrong PINs: wait %d s" % (c["wait"] - time.time() + 1))
+            if b.get("pin") != c["pin"]:
+                c["wrong"] += 1
+                if c["wrong"] >= 5:
+                    c["wrong"], c["wait"] = 0, time.time() + 60
+                return bad("wrong PIN")
+        if what == "pin":
+            if not re.fullmatch(r"[0-9]{4,8}", b.get("new", "")):
+                return bad("the PIN needs 4 to 8 digits")
+            c["pin"] = b["new"]
+            return self.send(200, {"ok": True})
+        if not c["pin"]:
+            return bad("set a PIN first")
+        if self.console()["busy"] and what in ("rest", "off"):
+            return bad("wait for the downloads, file operations and installations to finish")
+        c.update(id=c["id"] + 1, what=what, title=b.get("title_id", ""), state="queued", at=time.time())
+        return self.send(200, {"ok": True})
 
     def do_DELETE(self):
         with LOCK:
@@ -283,6 +327,8 @@ class H(BaseHTTPRequestHandler):
                 SAVED.insert(0, {"id": SAVED_NEXT, "url": url, "note": b.get("note", ""), "added": int(time.time()), "downloaded": 0})
                 SAVED_NEXT += 1
                 return self.send(200, {"ok": True, "id": SAVED_NEXT - 1})
+            if parts[:3] == ["", "api", "console"] and len(parts) == 4 and parts[3] in ("pin", "open", "close", "rest", "off"):
+                return self.console_post(parts[3], b)
             if u.path == "/api/downloads":
                 if not str(b.get("url", "")).startswith(("http://", "https://")):
                     return self.send(400, {"ok": False, "error": "the link must start with http:// or https://"})
