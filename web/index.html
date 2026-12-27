@@ -861,16 +861,21 @@ main #page-fs { max-width: none; min-height: 70vh; padding-bottom: 24px; }
 #modal-body { padding: 6px; margin: -6px; }
 .dl .actions .danger:not(:first-child), #fs-picked .danger { margin-left: 24px; }
 /* The balloon must not cover the top of a page; over the scene of Downloads there is room */
-.upd-toast:not([hidden]) ~ main > section:not(#page-dl) { padding-top: 64px; }
+.upd-toast:not([hidden]) ~ main > section:not(#page-dl) { padding-top: 76px; }
+.check { align-items: center; }
+.check input { margin-top: 0; }
+.check + .hint { margin-top: -4px; }
+#tb-card summary { padding: 12px 0; cursor: pointer; }
 @media (max-width: 900px) {
   body:not(.tv) .btn, body:not(.tv) nav button, body:not(.tv) .support-btn, body:not(.tv) .lang-sel, body:not(.tv) #theme,
   body:not(.tv) .fav button, body:not(.tv) .path button, body:not(.tv) footer button { min-height: 44px; }
   body:not(.tv) .gear-btn, body:not(.tv) .support-btn, body:not(.tv) .x, body:not(.tv) .path button { min-width: 44px; }
   body:not(.tv) .gear-btn, body:not(.tv) .x { height: 44px; }
-  body:not(.tv) #tab-help { min-width: 44px; }
-  body:not(.tv) .check { padding: 11px 0; margin-top: 2px; }
+  body:not(.tv) #tab-help { min-width: 44px; padding-inline: 0; }
+  body:not(.tv) .check { padding: 12px 0; margin-top: 2px; }
   body:not(.tv) .dl .actions .danger:not(:first-child), body:not(.tv) #fs-picked .danger { margin-left: auto; }
 }
+@media (max-width: 520px) { nav { gap: 0; } nav button:not(#tab-help) { flex: 1 1 auto; } }
 @media (max-width: 640px) {
   body:not(.tv) .theme { display: none; }
   body:not(.tv) .title-wrap { display: flex; align-items: center; gap: 8px; flex: 1; }
@@ -878,10 +883,12 @@ main #page-fs { max-width: none; min-height: 70vh; padding-bottom: 24px; }
 }
 .tv .btn, .tv nav button, .tv .fav button, .tv .path button, .tv footer button, .tv .by-hand, .tv .modal select { min-height: 56px; }
 .tv .gear-btn, .tv .support-btn, .tv .lang-sel, .tv #theme { min-height: 48px; }
+.tv .head-inner { padding-block: 5px; }
 .tv .gear-btn { width: 48px; height: 48px; }
 .tv .gear-btn svg { width: 24px; height: 24px; }
 .tv .x { min-width: 56px; height: 56px; }
 .tv .scroll-more { width: 56px; height: 56px; margin-left: -28px; }
+.tv #tb-card summary { padding: 16px 0; }
 .tv .check { padding: 14px 0; margin-top: 2px; }
 .tv .check input, .tv .item input { width: 28px; height: 28px; }
 .tv .item .tick { width: 60px; }
