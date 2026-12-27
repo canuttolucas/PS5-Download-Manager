@@ -38,7 +38,8 @@
 typedef struct {
     int cpu, soc, fan, watts;    /* -1 when the console does not say */
     int app;                     /* the open game's app id, or -1 */
-    char title_id[16];           /* "" when no game is open */
+    int unknown;                 /* 1 when something is open and the console does not say what */
+    char title_id[16];           /* "" when no game is open, or unknown */
 } reading_t;
 
 enum { A_NONE, A_QUEUED, A_RUNNING, A_DONE, A_FAILED, A_IGNORED, A_COUNT };
@@ -50,7 +51,7 @@ static pthread_t g_thread;
 static volatile int g_running;
 static int (*g_busy)(void);
 static long long g_asked;        /* when the page last asked */
-static reading_t g_now = { -1, -1, -1, -1, -1, "" };
+static reading_t g_now = { -1, -1, -1, -1, -1, 0, "" };
 static int g_read;               /* 1 once the console was read */
 static pkg_info_t g_titles[TITLES_MAX];
 static int g_ntitles, g_listed;
@@ -137,10 +138,13 @@ static void read_app(reading_t *r)
     static char title[64];
     r->app = g_sce.big_app ? g_sce.big_app() : -1;
     r->title_id[0] = 0;
+    r->unknown = 0;
     if (r->app <= 0) return;
     memset(title, 0, sizeof(title));
+    int rc = g_sce.title_of ? g_sce.title_of(r->app, title) : -1;
+    if (rc == 0 && pkg_title_ok(title)) snprintf(r->title_id, sizeof(r->title_id), "%.9s", title);
     /* The menu's own apps (NPXS) also count as big ones: they are neither shown nor closed */
-    if (g_sce.title_of && g_sce.title_of(r->app, title) == 0 && pkg_title_ok(title)) snprintf(r->title_id, sizeof(r->title_id), "%.9s", title);
+    else r->unknown = rc != 0 || strncmp(title, "NPXS", 4) != 0;
 }
 
 static void read_console(reading_t *r)
@@ -200,7 +204,7 @@ static int power(console_act_t what)
 
 static int can(console_act_t what)
 {
-    return what == CONSOLE_OPEN ? g_sce.launch != NULL : what == CONSOLE_CLOSE ? g_sce.kill != NULL && g_sce.title_of != NULL
+    return what == CONSOLE_OPEN ? g_sce.launch != NULL && g_sce.big_app != NULL && g_sce.title_of != NULL : what == CONSOLE_CLOSE ? g_sce.kill != NULL && g_sce.title_of != NULL
          : what == CONSOLE_REST ? g_sce.rest != NULL : g_sce.off != NULL;
 }
 
@@ -213,8 +217,10 @@ static void find_functions(void) {}
 
 static void read_app(reading_t *r)
 {
+    /* XXXX00001 stands for an app the console does not name */
     r->app = g_pc_open[0] ? 1 : -1;
-    memcpy(r->title_id, g_pc_open, sizeof(r->title_id));
+    r->unknown = !strncmp(g_pc_open, "XXXX", 4);
+    snprintf(r->title_id, sizeof(r->title_id), "%s", r->unknown ? "" : g_pc_open);
 }
 
 static void read_console(reading_t *r)
@@ -291,7 +297,7 @@ static int settles(const char *title_id, int ms)
     reading_t r;
     for (int left = ms; g_running; left -= TICK_MS) {
         read_app(&r);
-        if (!strcmp(r.title_id, title_id) && (title_id[0] || r.app <= 0)) return 1;
+        if (!strcmp(r.title_id, title_id) && !r.unknown) return 1;
         if (left <= 0) break;
         sleep_ms(TICK_MS);
     }
@@ -331,8 +337,8 @@ static void carry_out(console_act_t what, const char *title_id)
     if (what == CONSOLE_OPEN) {
         read_app(&r);
         /* Opening a game over another one could close the other, with its progress */
-        if (r.title_id[0]) {
-            log_line("console: %s is open by now, %s not opened", r.title_id, title_id);
+        if (r.title_id[0] || r.unknown) {
+            log_line("console: %s is open by now, %s not opened", r.unknown ? "something unnamed" : r.title_id, title_id);
         } else {
             rc = launch_title(title_id);
             code = (unsigned)rc;
@@ -483,6 +489,8 @@ int console_ask(console_act_t what, const char *title_id, const char *pin, char 
         snprintf(err, errn, "this game is not installed");
     } else if (what == CONSOLE_OPEN && g_now.title_id[0]) {
         snprintf(err, errn, "another game is open: close it first");
+    } else if (what == CONSOLE_OPEN && (g_now.unknown || !g_read)) {
+        snprintf(err, errn, "the PS5 does not say which game is open");
     } else if (what == CONSOLE_CLOSE && (!g_now.title_id[0] || strcmp(g_now.title_id, title_id) != 0)) {
         snprintf(err, errn, "this game is not open any more");
     } else {
@@ -532,6 +540,7 @@ void console_json(jb_t *b)
     jb_printf(b, "\"free\":%lld,\"total\":%lld,\"open\":", free_b, total);
     if (g_now.title_id[0]) title_json(b, g_now.title_id, title_locked(g_now.title_id));
     else jb_printf(b, "null");
+    jb_printf(b, ",\"unknown\":%s", g_now.unknown ? "true" : "false");
     jb_printf(b, ",\"action\":{\"id\":%d,\"what\":\"%s\",\"state\":\"%s\",\"code\":\"0x%08x\",\"title\":", g_act.id, g_act.state ? k_what[g_act.what] : "",
               k_state[g_act.state], g_act.code);
     const pkg_info_t *i = title_locked(g_act.title_id);

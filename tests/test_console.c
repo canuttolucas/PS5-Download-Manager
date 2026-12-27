@@ -138,6 +138,21 @@ static void test_console_ask_opens_and_closes_only_what_the_page_showed(void)
     check(closed, "the open game closes");
 }
 
+static void test_console_ask_open_over_an_unnamed_app_is_refused(void)
+{
+    /* arrange */
+    char err[192] = "";
+    /* act */
+    int first = console_ask(CONSOLE_OPEN, "XXXX00001", "2468", err, sizeof(err));
+    /* The thread waits 10 s for the game to show up before it reads the console again */
+    for (int i = 0; i < 300 && !says("\"state\":\"ignored\""); i++) sleep_ms(50);
+    first = first && comes_to_say("\"unknown\":true");
+    int over = console_ask(CONSOLE_OPEN, "PPSA00001", "2468", err, sizeof(err));
+    /* assert */
+    check(first && says("\"open\":null"), "an app the PS5 does not name is said to be unknown, not absent");
+    check(!over && !strcmp(err, "the PS5 does not say which game is open"), "no game opens over an app that is not known");
+}
+
 static void test_console_ask_power_waits_for_the_work(void)
 {
     /* arrange */
@@ -183,6 +198,7 @@ int main(void)
     make_title("CUSA00002", "zebra");
     make_title("PPSA00001", "Kart");
     make_title("CUSA00003", "");
+    make_title("XXXX00001", "Unnamed");
     make_title("NPXS40001", "System");
     make_title("PSDM00001", "Tile");
     put("ps5dm-titles/readme.txt", "x");
@@ -192,6 +208,7 @@ int main(void)
     test_console_set_pin_checks_form_and_the_old_one();
     test_console_lists_installed_games_by_name();
     test_console_ask_opens_and_closes_only_what_the_page_showed();
+    test_console_ask_open_over_an_unnamed_app_is_refused();
     test_console_ask_power_waits_for_the_work();
     test_console_ask_wrong_pins_wait();
     console_stop();

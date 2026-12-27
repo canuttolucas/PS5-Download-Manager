@@ -271,7 +271,7 @@ class H(BaseHTTPRequestHandler):
                 c["state"] = "ignored"
         find = lambda i: next((x for x in TITLES if x["title_id"] == i), None)
         return {"read": True, "pin": bool(c["pin"]), "busy": any(d["state"] in ("running", "queued") for d in DOWNLOADS), "cpu": 58, "soc": 61, "fan": 27, "watts": None,
-                "free": 212 * GB, "total": 825 * GB, "open": find(c["open"]), "listed": True, "games": TITLES,
+                "free": 212 * GB, "total": 825 * GB, "open": find(c["open"]), "unknown": False, "listed": True, "games": TITLES,
                 "action": {"id": c["id"], "what": c["what"], "state": c["state"], "code": "0x00000000", "title": (find(c["title"]) or {"name": ""})["name"]}}
 
     def console_post(self, what, b):

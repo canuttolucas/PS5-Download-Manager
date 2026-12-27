@@ -124,7 +124,7 @@ A web link may carry a password, which is never saved or logged. Known mirror ho
 - **Readings**, every 3 s while a page asks: CPU and chip temperature, fan, watts of the chip and its memory, free space and the open game. A reading the firmware refuses, or that no sensor could give, is `null` and shows as a dash.
 - The fan's duty is a number up to 1024. `sceKernelGetSocPowerConsumption` fills 112 bytes whatever buffer it gets: 8 rails of `{mW, mV, mA}`, added up. It must never be given less.
 - **Games** are the folders with a title ID in `/user/app`, `/system_ex/app` and the extended drives, without the system's (`NPXS`) and our tile. The name comes from the game's own `sce_sys` or from the menu's copy in `appmeta`.
-- **Open** (`sceSystemServiceLaunchApp`) is refused while another game is open: nothing is closed without being asked. **Close** (`sceSystemServiceKillApp`) names the game the page showed, and is dropped if another one is open by then.
+- **Open** (`sceSystemServiceLaunchApp`) is refused while another game is open, or something the PS5 does not name: nothing is closed without being asked. **Close** (`sceSystemServiceKillApp`) names the game the page showed, and is dropped if another one is open by then.
 - **Rest** (`sceSystemStateMgrEnterStandby`) and **power off** (`sceSystemStateMgrTurnOff`) are refused while anything downloads, extracts, copies or installs, checked again just before the call. There is no restart: neither way tried worked on 14.23 (26 Dec).
 - What a power call returns proves nothing: `sceSystemServiceRequestReboot` returned 0 and the PS5 stayed on. A console still running 20 s later is said to have ignored the request. Nothing else is tried after it.
 - **PIN**: 4 to 8 digits, asked by the payload for every action and sent in the body, so it is never in the log. Five wrong ones make everyone wait 60 s. The first one can be set from any device on the network. A forgotten one is replaced on the PS5 itself, told by the socket's address. The page keeps it in memory only. It is kept as it is in `settings.json`, like the TorBox key.
@@ -266,7 +266,7 @@ HTTP on port 8130 (`web.c`). Bodies are JSON. `/api/` answers only the page itse
 | `DELETE /api/pkg/<id>` | Takes one off the list, unless the PS5 is installing it |
 | `POST /api/catch` | `{download}`: open the page of a failed download on the PS5 again and look for the link |
 | `POST /api/catch/pick`, `/cancel` | `{file}`: take one of the files found; stop looking |
-| `GET /api/console` | The Console tab: `cpu`, `soc` (°C), `fan` (%), `watts`, `free`, `total`, `open` (the open game or `null`), `games` (`title_id`, `name`, `version`, `icon`), `pin` (whether there is one), `busy`, and `action`, the last one asked: `id`, `what`, `state` (`queued`, `running`, `done`, `failed`, `ignored`), `code`, `title` |
+| `GET /api/console` | The Console tab: `cpu`, `soc` (°C), `fan` (%), `watts`, `free`, `total`, `open` (the open game or `null`), `unknown` (something is open and the PS5 does not say what), `games` (`title_id`, `name`, `version`, `icon`), `pin` (whether there is one), `busy`, and `action`, the last one asked: `id`, `what`, `state` (`queued`, `running`, `done`, `failed`, `ignored`), `code`, `title` |
 | `GET /api/console/icon?title=` | The picture of an installed game |
 | `POST /api/console/pin` | `{pin, new}`: set or change the PIN. `pin`, the old one, is not needed on the PS5 itself |
 | `POST /api/console/open`, `/close` | `{pin, title_id}`: open an installed game, or close the open one |
