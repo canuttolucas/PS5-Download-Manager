@@ -513,9 +513,10 @@ static void api_torbox(int fd, const char *method, const char *rest, const char 
         if (ok && !key[0]) {
             settings_set_torbox_key("");
         } else if (ok && (ok = tb_check_key(key, err, sizeof(err))) != 0) {
+            /* First, so that the answer of a link under way does not replace the key just typed */
+            tb_auth_cancel();
             settings_set_torbox_key(key);
             settings_set_torbox_default(1);
-            tb_auth_cancel();
         }
         respond_result(fd, ok, err[0] ? err : "key is required");
         memset(key, 0, sizeof(key));

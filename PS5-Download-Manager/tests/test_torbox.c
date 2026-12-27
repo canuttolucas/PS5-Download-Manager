@@ -1,8 +1,17 @@
-/* TorBox's answers and magnet links, read without the network */
+/* TorBox's answers and magnet links, and what is sent to a stand-in for it on this PC */
+#include "fs.h"
+#include "settings.h"
 #include "torbox.h"
+#include "util.h"
 
+#include <arpa/inet.h>
+#include <netinet/in.h>
+#include <pthread.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
+#include <sys/socket.h>
+#include <unistd.h>
 
 static int g_checks, g_failures;
 
@@ -208,6 +217,99 @@ static void test_tb_is_not_cached_detects_cache_race(void)
     check(!tb_is_not_cached(other) && !tb_is_not_cached(NULL), "other errors and NULL return 0");
 }
 
+/* Stand-in for TorBox: the first download asked for gets no answer, and the token of a device link comes late */
+static int g_listen, g_asked, g_with_password, g_tokens;
+
+static void answer(int fd, const char *json)
+{
+    char out[1024];
+    int n = snprintf(out, sizeof(out), "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: %d\r\nConnection: close\r\n\r\n%s",
+                     (int)strlen(json), json);
+    if (write(fd, out, (size_t)n) != n) printf("the stand-in could not answer\n");
+}
+
+static void *fake_torbox(void *arg)
+{
+    static char req[8192];
+    int fd;
+    (void)arg;
+    while ((fd = accept(g_listen, NULL, NULL)) >= 0) {
+        size_t have = 0;
+        ssize_t r;
+        const char *head, *len;
+        memset(req, 0, sizeof(req));
+        while (have < sizeof(req) - 1 && (r = recv(fd, req + have, sizeof(req) - 1 - have, 0)) > 0) {
+            have += (size_t)r;
+            head = strstr(req, "\r\n\r\n");
+            len = strstr(req, "Content-Length: ");
+            if (head && have >= (size_t)(head + 4 - req) + (len && len < head ? (size_t)atoi(len + 16) : 0)) break;
+        }
+        if (strstr(req, "/webdl/createwebdownload")) {
+            int first = !g_asked;
+            g_with_password += strstr(req, "name=\"password\"\r\n\r\nopen sesame\r\n") != NULL;
+            __atomic_add_fetch(&g_asked, 1, __ATOMIC_SEQ_CST);
+            if (!first) answer(fd, "{\"success\":true,\"data\":{\"webdownload_id\":7,\"hash\":\"abc\"}}");
+        } else if (strstr(req, "/device/start")) {
+            answer(fd, "{\"success\":true,\"data\":{\"device_code\":\"dev-1\",\"code\":\"ABC\",\"verification_url\":\"https://torbox.app/link\","
+                       "\"friendly_verification_url\":\"https://tor.box/link\",\"interval\":1,\"expires_at\":\"2099-01-01T00:00:00Z\"}}");
+        } else if (strstr(req, "/device/token")) {
+            __atomic_add_fetch(&g_tokens, 1, __ATOMIC_SEQ_CST);
+            sleep_ms(1000);
+            answer(fd, "{\"success\":true,\"data\":{\"access_token\":\"token-of-a-cancelled-link\"}}");
+        } else {
+            answer(fd, "{\"success\":false,\"error\":\"X\",\"detail\":\"not now\"}");
+        }
+        close(fd);
+    }
+    return NULL;
+}
+
+static void test_tb_worker_with_answers_late_or_missing_keeps_what_the_user_gave(void)
+{
+    /* arrange */
+    char root[] = "/tmp/ps5dm-torbox-XXXXXX", url[64], err[200] = "", key[256], cmd[300];
+    struct sockaddr_in a;
+    socklen_t al = sizeof(a);
+    pthread_t th;
+    memset(&a, 0, sizeof(a));
+    a.sin_family = AF_INET;
+    a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    g_listen = socket(AF_INET, SOCK_STREAM, 0);
+    if (!mkdtemp(root) || bind(g_listen, (struct sockaddr *)&a, sizeof(a)) != 0 || listen(g_listen, 4) != 0 ||
+        getsockname(g_listen, (struct sockaddr *)&a, &al) != 0) {
+        check(0, "the stand-in listens");
+        return;
+    }
+    snprintf(url, sizeof(url), "http://127.0.0.1:%d", ntohs(a.sin_port));
+    setenv("PS5DM_TORBOX", url, 1);
+    pthread_create(&th, NULL, fake_torbox, NULL);
+    const char *roots[] = { root };
+    fs_set_roots(roots, 1);
+    settings_init(root);
+    tb_init(root);
+    /* act: a device link cancelled while its answer is on the way */
+    int started = tb_auth_start(err, sizeof(err));
+    for (int i = 0; i < 50 && !__atomic_load_n(&g_tokens, __ATOMIC_SEQ_CST); i++) sleep_ms(100);
+    tb_auth_cancel();
+    sleep_ms(1500);
+    /* assert */
+    check(started && g_tokens == 1, "the device link was being asked about");
+    check(!settings_torbox_key(key, sizeof(key)), "the token of a cancelled link is not kept");
+    /* act: a link with a password, whose first try gets no answer */
+    settings_set_torbox_key("the-key");
+    int added = tb_add("https://example.com/file", root, 4, "open sesame", err, sizeof(err));
+    for (int i = 0; i < 150 && __atomic_load_n(&g_asked, __ATOMIC_SEQ_CST) < 2; i++) sleep_ms(100);
+    /* assert */
+    check(added && g_asked == 2, "a link without an answer is sent again");
+    check(g_with_password == 2, "and with its password again");
+    tb_stop();
+    shutdown(g_listen, SHUT_RDWR);
+    close(g_listen);
+    pthread_join(th, NULL);
+    snprintf(cmd, sizeof(cmd), "rm -rf '%s'", root);
+    check(system(cmd) == 0, "the folder of the test is gone");
+}
+
 int main(void)
 {
     test_tb_parse_created_cached_and_queued_give_id_or_hash();
@@ -222,6 +324,7 @@ int main(void)
     test_tb_parse_device_token_handles_pending_and_token();
     test_tb_normalize_web_link_rewrites_vikingfile_mirror();
     test_tb_is_not_cached_detects_cache_race();
+    test_tb_worker_with_answers_late_or_missing_keeps_what_the_user_gave();
     printf("test_torbox: %d checks, %d failures\n", g_checks, g_failures);
     return g_failures != 0;
 }

@@ -581,8 +581,8 @@ static void step_add(int id, const char *key)
     job_t *j = find(id);
     if (j) {
         web = j->web;
+        /* Kept until TorBox answers: a try with no answer goes again */
         snprintf(pw, sizeof(pw), "%s", j->password);
-        memset(j->password, 0, sizeof(j->password));
         if (web && pw[0]) {
             len = snprintf(body, sizeof(body),
                            "--" BOUNDARY "\r\nContent-Disposition: form-data; name=\"link\"\r\n\r\n%s\r\n"
@@ -607,6 +607,7 @@ static void step_add(int id, const char *key)
     memset(pw, 0, sizeof(pw));
     pthread_mutex_lock(&g_lock);
     j = find(id);
+    if (j && answered) memset(j->password, 0, sizeof(j->password));
     if (j && ok) {
         j->state = J_WAITING;
         j->need_password = 0;
@@ -776,7 +777,6 @@ static void step_auth(void)
     jb_printf(&req, "{\"device_code\":");
     jb_str(&req, device_code);
     jb_printf(&req, "}");
-    memset(device_code, 0, sizeof(device_code));
 
     int status = 0, pending = 0;
     char token[SETTINGS_KEY_MAX] = "";
@@ -786,13 +786,16 @@ static void step_auth(void)
     int ok = answered && tb_parse_device_token(ans, status, token, sizeof(token), &pending, err, sizeof(err));
     free(ans);
 
-    if (ok) {
+    pthread_mutex_lock(&g_lock);
+    /* Cancelled, or started again, while TorBox answered: this answer is for nobody */
+    int mine = g_auth.state == A_WAITING && !strcmp(g_auth.device_code, device_code);
+    memset(device_code, 0, sizeof(device_code));
+    if (mine && ok) {
         settings_set_torbox_key(token);
         settings_set_torbox_default(1);
-        memset(token, 0, sizeof(token));
     }
-    pthread_mutex_lock(&g_lock);
-    if (g_auth.state != A_WAITING) {
+    memset(token, 0, sizeof(token));
+    if (!mine) {
         pthread_mutex_unlock(&g_lock);
         return;
     }
