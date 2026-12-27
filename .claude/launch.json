@@ -4,7 +4,7 @@
     {
       "name": "ps5dm-mock",
       "runtimeExecutable": "python",
-      "runtimeArgs": ["tools/mock_server.py", "8130"],
+      "runtimeArgs": ["PS5-Download-Manager/tools/mock_server.py", "8130"],
       "port": 8130
     }
   ]
