@@ -2512,9 +2512,11 @@ async function copyText(text) {
   try { if (navigator.clipboard && window.isSecureContext) { await navigator.clipboard.writeText(text); return true; } } catch (e) { /* fall back */ }
   const a = el("textarea"); a.value = text; a.style.position = "fixed"; a.style.opacity = "0";
   /* Inside an open dialog, which takes the focus back from anything outside it and would leave nothing to copy */
+  const from = document.activeElement;
   (modalDone ? $("modal") : document.body).appendChild(a); a.select();
   let ok = false; try { ok = document.execCommand("copy"); } catch (e) { ok = false; }
   a.remove();
+  if (from && from.isConnected && !from.matches("textarea, input:not([type=checkbox])")) from.focus({ preventScroll: true });
   return ok;
 }
 /* The same text a report carries, for an issue on GitHub; nothing is sent */
@@ -2564,7 +2566,7 @@ async function sendReport() {
 $("report").onclick = sendReport;
 
 /* ---------- modal ---------- */
-let modalDone = null;
+let modalDone = null, modalYields = false;   /* yields: a countdown may take the open dialog's place */
 function modal(opts) {
   return new Promise(function (resolve) {
     /* One dialog at a time: the open one ends unanswered, and with it its countdown */
@@ -2611,7 +2613,7 @@ function modal(opts) {
       if (from && from.isConnected && !from.matches("textarea, input:not([type=checkbox])")) from.focus({ preventScroll: true });
       resolve(ok ? (input ? input.value : true) : null);
     };
-    modalDone = done;
+    modalDone = done; modalYields = !!opts.yields;
     if (opts.autoYes > 0) {
       let rem = opts.autoYes;
       setYes(rem);
@@ -2739,6 +2741,7 @@ async function poll() {
     lastExActive = exOn;
     renderPhone();
     renderDownloads(); renderJob(); renderExNow(); renderRestHint(); renderSettings(); renderCatch(); renderTorbox(); renderUseTb(); renderUpdate(); renderSupportAsk();
+    if (!autoInst) pkgQueue = [];
     if (tab === "dl" || dlEnded || autoInst) loadHistory();
     if (tab === "dl") loadExtractions();
     if (tab === "pkg") loadPkg();
@@ -3178,21 +3181,23 @@ function renderTorbox() {
 
 /* ---------- history ---------- */
 let historyData = [], historyShown = "", knownDoneIds = null, historyAt = 0;
-const PAGE_SLEPT_MS = 180000;
+const PAGE_SLEPT_MS = 180000, COUNTDOWN_FROZE_MS = 600000;
 async function loadHistory() {
+  const asked = Date.now();
   try { historyData = (await api("GET", "/api/history")).history; } catch (e) { return; }
-  const autoInst = !!(state && state.settings && state.settings.pkg_auto_install);
+  const autoInst = autoInstallOn();
   const slept = Date.now() - historyAt > PAGE_SLEPT_MS;
-  historyAt = Date.now();
+  historyAt = asked;
   let freshPkg = null;
   if (knownDoneIds === null) {
     knownDoneIds = {};
     historyData.forEach(function (h) { knownDoneIds[h.id] = true; });
   } else {
-    historyData.forEach(function (h) {
+    /* The newest comes first here, and a game must go before the update that ended after it */
+    historyData.slice().reverse().forEach(function (h) {
       if (!knownDoneIds[h.id] && h.state === "done" && PKG.test(h.name)) {
         if (autoInst) pkgQueue.push({ id: h.id, late: slept });
-        else if (!freshPkg) freshPkg = h;
+        else freshPkg = h;
       }
       knownDoneIds[h.id] = true;
     });
@@ -3200,30 +3205,42 @@ async function loadHistory() {
   const now = JSON.stringify(historyData);
   if (now !== historyShown) { historyShown = now; renderHistory(); }
   if (autoInst) { offerPkg(); return; }
-  pkgQueue = [];
   if (freshPkg && !modalDone && !(state && state.pkg_active)) askInstall(freshPkg);
 }
-function askInstall(h) {
-  modal({ title: t("pkg_ready_t"), text: t("pkg_ready_text", { name: h.name }), yes: t("pkg_install_now"), no: t("later") })
+function autoInstallOn() { return !!(state && state.settings && state.settings.pkg_auto_install); }
+function askInstall(h, item) {
+  modal({ title: t("pkg_ready_t"), text: t("pkg_ready_text", { name: h.name }), yes: t("pkg_install_now"), no: t("later"),
+    yields: !!item, onReplaced: function () { if (item) pkgQueue.push(item); } })
     .then(function (ok) { if (ok) installPkgs([h.path]); });
 }
-/* Auto-install: the packages that ended wait here for their countdown, one at a time and never over a dialog.
- * One that ended while this page slept is only asked about: it may have been answered on another page. */
+/* Auto-install: the packages that ended wait here for their countdown, one at a time and never over a dialog of the
+ * user's. One that ended while this page slept is only asked about: it may have been answered on another page.
+ * With nobody there, that question and the word of a failure give way to the next countdown, and come back after it. */
 let pkgQueue = [], pkgOffering = false;
+/* Moved away, deleted, or already handed to the PS5 by another page */
+async function pkgIsGone(id) {
+  const installs = (await api("GET", "/api/pkg")).installs || [], h = historyData.find(function (x) { return x.id === id; });
+  return !h || h.state !== "done" || installs.some(function (p) { return p.path === h.path && p.time >= h.time; });
+}
 async function offerPkg() {
-  if (pkgOffering || modalDone || !pkgQueue.length) return;
-  let installs;
+  const free = function () { return !modalDone || (modalYields && pkgQueue.some(function (x) { return !x.late && !x.failed; })); };
+  if (pkgOffering || !pkgQueue.length || !free()) return;
   pkgOffering = true;
-  try { installs = (await api("GET", "/api/pkg")).installs || []; } catch (e) { return; } finally { pkgOffering = false; }
-  while (!modalDone && pkgQueue.length) {
-    const item = pkgQueue.shift(), h = historyData.find(function (x) { return x.id === item.id; });
-    /* Moved away, deleted, or already handed to the PS5 by another page */
-    if (!h || h.state !== "done" || installs.some(function (p) { return p.path === h.path && p.time >= h.time; })) continue;
-    if (item.late) askInstall(h); else countdownInstall(item, h);
-  }
+  try {
+    while (pkgQueue.length && free()) {
+      /* Those to install go first, in the order they ended */
+      const at = Math.max(0, pkgQueue.findIndex(function (x) { return !x.late && !x.failed; })), item = pkgQueue[at];
+      const gone = !item.failed && await pkgIsGone(item.id);
+      if (pkgQueue[at] !== item || !free()) break;     /* the user did something meanwhile: the next poll looks again */
+      pkgQueue.splice(at, 1);
+      const h = historyData.find(function (x) { return x.id === item.id; });
+      if (gone || (!h && !item.failed)) continue;
+      if (item.failed) tellFailed(item); else if (item.late) askInstall(h, item); else countdownInstall(item, h);
+    }
+  } catch (e) { /* offline: the next poll tries again */ } finally { pkgOffering = false; }
 }
 function countdownInstall(item, h) {
-  const node = el("div"), cd = el("p");
+  const node = el("div"), cd = el("p"), from = Date.now();
   node.appendChild(cd);
   if (state.settings.pkg_auto_delete) node.appendChild(el("p", "hint", t("pkg_auto_inst_del_note")));
   modal({
@@ -3234,7 +3251,17 @@ function countdownInstall(item, h) {
     autoYes: 3,
     onTick: function (s) { cd.textContent = t("pkg_auto_inst_text", { name: h.name, s: s }); },
     onReplaced: function () { pkgQueue.unshift(item); }
-  }).then(function (ok) { if (ok) autoInstallPkg(h.path); });
+  }).then(async function (ok) {
+    if (!ok) return;
+    /* The page was frozen in the middle of it (a phone's screen went off): what was true then may not be now. The
+     * margin is for a tab in the background, where the browser lets a second last a minute. */
+    if (Date.now() - from > COUNTDOWN_FROZE_MS) { pkgQueue.push({ id: item.id, late: true }); return; }
+    try { if (!autoInstallOn() || await pkgIsGone(item.id)) return; } catch (e) { pkgQueue.unshift(item); return; }
+    autoInstallPkg(h.path);
+  });
+}
+function tellFailed(item) {
+  modal({ title: t("pkg_failed"), items: item.failed, no: null, yields: true, onReplaced: function () { pkgQueue.push(item); } });
 }
 function startJob(path, body) { act(async function () { await api("POST", path, body); jobWatch = true; }); }
 function renderHistory() {
@@ -3485,7 +3512,8 @@ async function autoInstallPkg(path) {
     showTab("pkg"); window.scrollTo(0, 0); poll();
   } catch (e) {
     if (/already being installed/i.test(e.message || "")) { showTab("pkg"); window.scrollTo(0, 0); return; }
-    modal({ title: t("pkg_failed"), items: [baseName(path) + ": " + errText(e.message)], no: null });
+    pkgQueue.push({ failed: [baseName(path) + ": " + errText(e.message)] });
+    offerPkg();
   }
 }
 /* The PS5 says these in English; the page says them in the user's language */
