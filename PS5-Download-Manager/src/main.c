@@ -183,13 +183,19 @@ static void path_changed(const char *from, const char *to)
     pkg_path_changed(from, to);
 }
 
-/* What a download writes and what the PS5 is installing stay where they are */
 /* An update waits while the console works */
 static int console_busy(void)
 {
     return dl_is_active() || fs_job_running() || pkg_is_active() || catch_is_active() || tb_is_active();
 }
 
+/* So do rest mode and power off, for the update's own download too */
+static int power_busy(void)
+{
+    return console_busy() || upd_is_active();
+}
+
+/* What a download writes and what the PS5 is installing stay where they are */
 static int busy_path(const char *path)
 {
     return dl_busy_path(path) || pkg_busy_path(path);
@@ -251,7 +257,7 @@ int main(void)
     if (!dl_init(STATE_DIR)) log_line("main: the download queue did not start");
     if (!pkg_init(STATE_DIR)) log_line("main: the package installer did not start");
     if (!tb_init(STATE_DIR)) log_line("main: TorBox did not start");
-    if (!console_init(console_busy)) log_line("main: the Console tab did not start");
+    if (!console_init(power_busy)) log_line("main: the Console tab did not start");
     log_step("starting the page");
     if (!web_init(PSDM_PORT, LOG_PATH)) log_line("main: the page did not start");
     upd_init(STATE_DIR, console_busy);

@@ -33,6 +33,8 @@
 
 /* In the binary so that a later update can tell this copy's version from its file */
 static const char MARK[] = MARK_PREFIX PSDM_VERSION;
+/* Upstream's builds have the same name, marks and update folder: this one tells ours apart */
+static const char FORK[] = "ps5dm-fork:canuttolucas";
 
 static pthread_mutex_t g_lock = PTHREAD_MUTEX_INITIALIZER;
 static pthread_t g_thread;
@@ -146,12 +148,14 @@ static const unsigned char *find(const unsigned char *h, size_t hn, const char *
 }
 
 /* 1 when path is a copy of PS5 Download Manager, with its version in out: every build answers "ps5dm-ok"
- * to /ping and carries its name. Builds after 1.3.0 also carry MARK; out is "" for the ones before it. */
-static int copy_version(const char *path, char *out, size_t outn)
+ * to /ping and carries its name. Builds after 1.3.0 also carry MARK; out is "" for the ones before it.
+ * ours is 1 for a build of this fork. */
+static int copy_version(const char *path, char *out, size_t outn, int *ours)
 {
     enum { CHUNK = 65536, OVER = 64 };
     struct stat st;
     out[0] = 0;
+    *ours = 0;
     if (stat(path, &st) != 0 || !S_ISREG(st.st_mode) || st.st_size < ELF_MIN || st.st_size > ELF_MAX) return 0;
     FILE *f = fopen(path, "rb");
     if (!f) return 0;
@@ -166,6 +170,7 @@ static int copy_version(const char *path, char *out, size_t outn)
         for (;;) {
             if (!has_sig && find(buf, have, "ps5dm-ok")) has_sig = 1;
             if (!has_name && find(buf, have, PSDM_NAME)) has_name = 1;
+            if (!*ours && find(buf, have, FORK)) *ours = 1;
             if (!out[0]) {
                 /* The prefix is also in the binary on its own, for this search: the mark is the one with a version.
                  * Wait for the next chunk if a match starts too close to the end, so the version is not cut in half. */
@@ -179,7 +184,7 @@ static int copy_version(const char *path, char *out, size_t outn)
                     out[i] = 0;
                 }
             }
-            if ((has_sig && has_name && out[0]) || eof) break;
+            if ((has_sig && has_name && *ours && out[0]) || eof) break;
             size_t keep = have > OVER ? OVER : have;
             memmove(buf, buf + have - keep, keep);
             size_t r = fread(buf + keep, 1, CHUNK - keep, f);
@@ -235,7 +240,12 @@ int upd_handoff_to(const char *update_dir, int port)
     char elf[400], vpath[400], ver[64] = "", err[192] = "";
     snprintf(elf, sizeof(elf), "%s/%s", update_dir, ASSET_NAME);
     snprintf(vpath, sizeof(vpath), "%s/%s", update_dir, VERSION_FILE);
-    if (!copy_version(elf, ver, sizeof(ver))) return 0;
+    int ours;
+    if (!copy_version(elf, ver, sizeof(ver), &ours)) return 0;
+    if (!ours) {
+        log_line("update: the copy in %s (%s) is not a build of this fork, left alone", elf, ver[0] ? ver : "no version");
+        return 0;
+    }
     if (!ver[0]) {
         /* Builds up to 1.3.0 carry no embedded version mark: fall back to version.txt saved at download */
         FILE *f = fopen(vpath, "rb");
@@ -433,7 +443,7 @@ void upd_init(const char *state_dir, int (*busy)(void))
     g_busy = busy;
     snprintf(g_dir, sizeof(g_dir), "%s/update", state_dir);
     mkdir(g_dir, 0777);
-    log_line("update: this is %s", MARK + strlen(MARK_PREFIX));
+    log_line("update: this is %s (%s)", MARK + strlen(MARK_PREFIX), FORK);
 #ifdef __PROSPERO__
     g_started = thread_start(&g_thread, loop, NULL, "update");
 #else
@@ -447,6 +457,14 @@ void upd_stop(void)
     __atomic_store_n(&g_stop, 1, __ATOMIC_RELAXED);
     if (g_started) pthread_join(g_thread, NULL);
     g_started = 0;
+}
+
+int upd_is_active(void)
+{
+    pthread_mutex_lock(&g_lock);
+    int on = !strcmp(g_state, "downloading");
+    pthread_mutex_unlock(&g_lock);
+    return on || __atomic_load_n(&g_install_now, __ATOMIC_RELAXED);
 }
 
 int upd_start(char *err, size_t errn)

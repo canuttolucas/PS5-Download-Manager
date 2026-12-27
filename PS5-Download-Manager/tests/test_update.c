@@ -139,6 +139,8 @@ static void write_text(const char *path, const char *text)
     fclose(f);
 }
 
+#define OURS "PS5 Download Manager ps5dm-fork:canuttolucas"
+
 static void test_upd_handoff_to_sends_newer_staged_copy_to_loader(void)
 {
     /* arrange */
@@ -169,7 +171,7 @@ static void test_upd_handoff_to_sends_newer_staged_copy_to_loader(void)
     check(upd_handoff_to(udir, port) == 0, "empty update dir does not hand over");
 
     /* newer copy with embedded version mark straddling the 64 KB chunk boundary */
-    make_elf(elf, "ps5dm-ok", "PS5 Download Manager");
+    make_elf(elf, "ps5dm-ok", OURS);
     {
         FILE *bf = fopen(elf, "r+b");
         if (bf) {
@@ -183,7 +185,7 @@ static void test_upd_handoff_to_sends_newer_staged_copy_to_loader(void)
     check(system(cmd) == 0, "the exact ELF reaches the loader");
 
     /* newer copy without embedded mark (1.3.0), identified by version.txt */
-    make_elf(elf, "ps5dm-ok", "PS5 Download Manager");
+    make_elf(elf, "ps5dm-ok", OURS);
     write_text(vpath, "9.1.0\n");
     check(upd_handoff_to(udir, port) == 1, "a newer unmarked copy uses version.txt");
 
@@ -191,16 +193,20 @@ static void test_upd_handoff_to_sends_newer_staged_copy_to_loader(void)
     check(upd_handoff_to(udir, 1) == 0, "without a loader on the port, startup continues");
 
     /* foreign ELF is ignored even with version.txt */
-    make_elf(elf, "not-ours", "PS5 Download Manager");
+    make_elf(elf, "not-ours", OURS);
     check(upd_handoff_to(udir, port) == 0, "another payload is never handed over");
 
+    /* nor is upstream's build, which has every mark but ours */
+    make_elf(elf, "ps5dm-ok", "PS5 Download Manager ps5dm-version:9.0.0");
+    check(upd_handoff_to(udir, port) == 0 && access(elf, F_OK) == 0, "a newer build of upstream is left alone");
+
     /* same version does not loop */
-    make_elf(elf, "ps5dm-ok", "PS5 Download Manager ps5dm-version:1.3.0");
+    make_elf(elf, "ps5dm-ok", OURS " ps5dm-version:1.3.0");
     write_text(vpath, "9.9.9\n");
     check(upd_handoff_to(udir, port) == 0, "embedded version takes precedence and same version does not hand over");
 
     /* stale older staged copy is cleaned up */
-    make_elf(elf, "ps5dm-ok", "PS5 Download Manager ps5dm-version:0.1.0");
+    make_elf(elf, "ps5dm-ok", OURS " ps5dm-version:0.1.0");
     write_text(vpath, "0.1.0\n");
     check(upd_handoff_to(udir, port) == 0, "an older staged copy does not hand over");
     check(access(elf, F_OK) != 0 && access(vpath, F_OK) != 0, "an older staged copy is removed");

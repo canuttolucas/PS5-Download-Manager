@@ -20,6 +20,10 @@ void upd_json(jb_t *b);
  * with err "busy" while the console works. */
 int upd_start(char *err, size_t errn);
 
+/* 1 while the newer release is asked for or being downloaded; not once it was started, as this copy then only waits
+ * to be stopped. */
+int upd_is_active(void);
+
 /* Compares two versions ("v1.2.0", "1.10.3-label"): <0, 0 or >0. Labels are not compared. */
 int upd_version_cmp(const char *a, const char *b);
 
@@ -27,7 +31,7 @@ int upd_version_cmp(const char *a, const char *b);
  * Returns 1, or 0 with err set. */
 int upd_parse_release(const char *json, char *tag, size_t tn, char *url, size_t un, char *sha, size_t sn, char *err, size_t errn);
 
-/* On the PS5, if a newer release is waiting in state_dir/update/, sends it to the loader on port
+/* On the PS5, if a newer release of this fork is waiting in state_dir/update/, sends it to the loader on port
  * 9021 and returns 1 so this older copy can exit. */
 int upd_handoff(const char *state_dir);
 
