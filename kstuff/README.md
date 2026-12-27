@@ -21,9 +21,11 @@ Check the file with `sha256sum -c kstuff.elf.sha256` in this folder.
 
 ## Testing it
 
-1. Restart the console, so no other kstuff is loaded, and stop the autoload in Payload Manager before it starts.
-2. Save any open game first. Start only `elkerninostuff` in Payload Manager and wait for "FPKG patch installed successfully".
+1. Save any open game and restart the console, so no other kstuff is loaded.
+2. Let the autoload start `local/elkerninostuff` and wait for "FPKG patch installed successfully".
 3. Leave the console on for at least 10 minutes, then open a game. Try rest mode last.
-4. Change the autoload only after that works. Until then it stays on `local/kstuff`, the kstuff-ng 1.05 build used before.
+4. If it freezes, restart, stop the autoload in Payload Manager during its countdown, and put `local/kstuff` back in its place: the kstuff-ng 1.05 build used before is still installed.
+
+It has been in the autoload since 27 Dec 2026, before being tested by hand, at the owner's request.
 
 Never load two kstuff builds in the same boot.
