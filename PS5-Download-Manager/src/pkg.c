@@ -8,6 +8,7 @@
 #include <dirent.h>
 #include <errno.h>
 #include <pthread.h>
+#include <stddef.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -31,9 +32,12 @@
 #define ICON_MAX       (4 * 1024 * 1024)
 #define GAMES_MAX      500       /* game folders said in one folder */
 #define POLL_MS        1500
-#define FIRST_POLL_MS  300
+#define EAGER_POLL_MS  300       /* between polls while an installation is this young: a small package is over */
+#define EAGER_MS       10000     /* before a whole POLL_MS, and must be seen going on */
 #define SILENT_MS      60000     /* this long without an answer, and how it went is not known */
-#define STALE_MS       120000    /* this long with the answer of an earlier installation: the same */
+#define STALE_MS       120000    /* this long with one answer that says nothing of this installation: the same */
+#define OLD_ERROR_MS   10000     /* the error of an earlier try may still be there this long */
+#define GONE_MS        5000      /* an update whose bytes were all in, and whose record is gone this long, is installed */
 #define PLAYABLE_MS    5000      /* "playable" at 100% stayed so for 30 s on PS5 14.42 (26 Dec); 5 s confirms completion promptly */
 #define ROOM_MARGIN    (512LL * 1024 * 1024)  /* left free on the console after an installation */
 
@@ -57,10 +61,12 @@ typedef struct {
     long long time, got, total;
     unsigned code;
     char error[192];
-    long long silent, stale;     /* since when there is no answer, or only an earlier installation's; 0 for not so */
+    int patch;                   /* the PS5 took it as an update, which has a record of its own */
+    long long since;             /* when it was handed over, in this run of the payload */
+    long long silent, stale;     /* since when there is no answer, or one that says nothing of this installation; 0 for not so */
     long long playable;          /* since when, 0 for not yet */
-    int known, moved;            /* `before` was asked for; this installation was seen going on */
-    progress_t before;           /* what the PS5 said about this content ID before this installation */
+    int known, moved, full;      /* `before` was asked for; this installation was seen going on, and with all its bytes in */
+    progress_t before, last;     /* what the PS5 said before this installation, and the last time */
     int delete_after, deleted;   /* remove the file after P_DONE */
 } job_t;
 
@@ -459,22 +465,18 @@ typedef struct {
     char bytes[0x2700];
 } inst_playgo_t;
 
+/* The community's layouts agree up to `promote` and put the error at 0x3C or at 0xA0: both are looked at */
 typedef struct {
     char status[16], source[8];
     uint32_t remaining;
     uint64_t got, first_chunk, total;
-    uint32_t promote;
-    struct {
-        int32_t code, version;
-        char text[512], type[9];
-    } error;
-    int32_t local_percent;
-    _Bool copy_only;
-    char rest[256];
+    uint32_t promote, error_3c, rest[24], error_a0;
+    char more[3000];
 } inst_status_t;
+_Static_assert(offsetof(inst_status_t, error_3c) == 0x3C && offsetof(inst_status_t, error_a0) == 0xA0, "the two places of the error");
 
 static int (*g_init)(void), (*g_term)(void), (*g_install)(inst_meta_t *, inst_info_t *, inst_playgo_t *);
-static int (*g_status)(const char *, inst_status_t *);
+static int (*g_status[2])(const char *, inst_status_t *);     /* of a game or DLC, and of an update */
 static int g_ready;
 
 /* Looked up at run time: a function missing on a firmware must not keep the payload from starting */
@@ -493,11 +495,12 @@ static int installer_ready(void)
         g_init = (int (*)(void))symbol("sceAppInstUtilInitialize");
         g_term = (int (*)(void))symbol("sceAppInstUtilTerminate");
         g_install = (int (*)(inst_meta_t *, inst_info_t *, inst_playgo_t *))symbol("sceAppInstUtilInstallByPackage");
-        g_status = (int (*)(const char *, inst_status_t *))symbol("sceAppInstUtilGetInstallStatus");
-        log_line("pkg: installer functions: initialize %s, terminate %s, install %s, status %s", g_init ? "found" : "missing",
-                 g_term ? "found" : "missing", g_install ? "found" : "missing", g_status ? "found" : "missing");
+        g_status[0] = (int (*)(const char *, inst_status_t *))symbol("sceAppInstUtilGetInstallStatus");
+        g_status[1] = (int (*)(const char *, inst_status_t *))symbol("sceAppInstUtilGetPatchInstallStatus");
+        log_line("pkg: installer functions: initialize %s, terminate %s, install %s, status %s, update's status %s", g_init ? "found" : "missing",
+                 g_term ? "found" : "missing", g_install ? "found" : "missing", g_status[0] ? "found" : "missing", g_status[1] ? "found" : "missing");
     }
-    if (!g_init || !g_install || !g_status) return -1;
+    if (!g_init || !g_install || !g_status[0]) return -1;
     int err = g_init();
     log_line("pkg: installer started (0x%08x)", (unsigned)err);
     g_ready = err == 0;
@@ -511,7 +514,7 @@ static void installer_close(void)
 }
 
 /* One try, with the process's rights as authid while it lasts (0 for the ones it has) */
-static int install_once(const job_t *j, uint64_t authid, char *content_id, size_t n)
+static int install_once(const job_t *j, uint64_t authid, char *content_id, size_t n, int *patch)
 {
     /* static: the system may read these after the call returned */
     static char uri[FS_PATH_MAX + 8], name[128];
@@ -533,70 +536,76 @@ static int install_once(const job_t *j, uint64_t authid, char *content_id, size_
     if (mine) kernel_set_ucred_authid(-1, authid);
     err = g_install(&meta, &info, &playgo);
     if (mine) kernel_set_ucred_authid(-1, mine);
-    log_line("pkg: install asked for with %s rights: 0x%08x", authid == AUTHID_SYSTEM ? "system" : authid ? "ShellCore" : "our own",
-             (unsigned)err);
+    log_line("pkg: install asked for with %s rights: 0x%08x, type %d", authid == AUTHID_SYSTEM ? "system" : authid ? "ShellCore" : "our own",
+             (unsigned)err, info.type);
     if (!err) snprintf(content_id, n, "%.47s", info.content_id);
+    *patch = !err && info.type == 2 && g_status[1];     /* 0 is a game, 1 a DLC */
     return err;
 }
 
-static int installer_submit(const job_t *j, char *content_id, size_t n)
+static int installer_submit(const job_t *j, char *content_id, size_t n, int *patch)
 {
     /* The firmware is in decimal digits: 0x1360.... is 13.60. The older ones only take a local
      * package under ShellCore's rights (ProsperoMgr). */
     unsigned fw = (unsigned)kernel_get_fw_version() >> 24;
-    int err = install_once(j, (fw >> 4) * 10 + (fw & 15) >= 11 ? AUTHID_SYSTEM : AUTHID_SHELLCORE, content_id, n);
+    int err = install_once(j, (fw >> 4) * 10 + (fw & 15) >= 11 ? AUTHID_SYSTEM : AUTHID_SHELLCORE, content_id, n, patch);
     if (!err) return 0;
     /* A refusal leaves the library useless in this process until it is started again (ProsperoMgr) */
     installer_close();
     if ((unsigned)err == ERR_SPACE || (unsigned)err == ERR_SPACE_2) return err;
-    err = install_once(j, 0, content_id, n);
+    err = install_once(j, 0, content_id, n, patch);
     if (err) installer_close();
     return err;
 }
 
-static int installer_poll(const char *content_id, progress_t *p)
+static int installer_poll(const char *content_id, int patch, progress_t *p)
 {
     static inst_status_t s;
     memset(p, 0, sizeof(*p));
     int err = installer_ready();
     if (err) return err;
+    if (patch && !g_status[1]) return -1;
     memset(&s, 0, sizeof(s));
-    err = g_status(content_id, &s);
+    err = g_status[patch ? 1 : 0](content_id, &s);
     if (err) return err;
     snprintf(p->status, sizeof(p->status), "%.16s", s.status);
     p->got = (long long)s.got;
     p->total = (long long)s.total;
-    p->error = (unsigned)s.error.code;
+    p->error = s.error_a0 & 0x80000000u ? s.error_a0 : s.error_3c & 0x80000000u ? s.error_3c : 0;
     return 0;
 }
 
 #else
 
 /* On a PC: a stand-in that takes every package and finishes it in a few polls. In the tests, PS5DM_INSTALLER
- * holds its answers instead, "status got total" each with a comma between them, and the last one stays. */
+ * holds its answers instead, "status got total" each with a comma between them, and the last one stays.
+ * PS5DM_INSTALLER_PATCH holds those of the update's own record, and makes the package an update. */
 static int g_polls;
 
-static int installer_submit(const job_t *j, char *content_id, size_t n)
+static int installer_submit(const job_t *j, char *content_id, size_t n, int *patch)
 {
     if (!getenv("PS5DM_INSTALLER")) g_polls = 0;
     snprintf(content_id, n, "%s", j->info.content_id);
+    *patch = getenv("PS5DM_INSTALLER_PATCH") != NULL;
     return 0;
 }
 
-static int installer_poll(const char *content_id, progress_t *p)
+static int installer_poll(const char *content_id, int patch, progress_t *p)
 {
     (void)content_id;
     memset(p, 0, sizeof(*p));
-    const char *a = getenv("PS5DM_INSTALLER");
+    const char *a = getenv(patch ? "PS5DM_INSTALLER_PATCH" : "PS5DM_INSTALLER");
     if (a) {
-        static const char *from;
+        static char from[2][512];
+        static int at[2];
         const char *next;
-        if (a != from) g_polls = 0;
-        from = a;
-        for (int i = 0; i < g_polls && (next = strchr(a, ',')) != NULL; i++) a = next + 1;
-        if (strchr(a, ',')) g_polls++;
+        if (strcmp(a, from[patch])) at[patch] = 0;
+        snprintf(from[patch], sizeof(from[patch]), "%s", a);
+        for (int i = 0; i < at[patch] && (next = strchr(a, ',')) != NULL; i++) a = next + 1;
+        if (strchr(a, ',')) at[patch]++;
         return sscanf(a, "%16s %lld %lld", p->status, &p->got, &p->total) == 3 ? 0 : -1;
     }
+    if (patch) return -1;
     g_polls++;
     p->total = 4;
     p->got = g_polls < 4 ? g_polls : 4;
@@ -651,8 +660,9 @@ static void jobs_json(jb_t *b, int newest_first)
         const job_t *j = &g_jobs[newest_first ? g_n - 1 - i : i];
         jb_printf(b, "%s{\"id\":%d,\"state\":\"%s\",", i ? "," : "", j->id, k_state[j->state]);
         info_json(b, j->path, &j->info);
-        jb_printf(b, ",\"time\":%lld,\"got\":%lld,\"total\":%lld,\"code\":%lld,\"delete_after\":%s,\"deleted\":%s,\"error\":", j->time, j->got,
-                  j->total, (long long)j->code, j->delete_after ? "true" : "false", j->deleted ? "true" : "false");
+        jb_printf(b, ",\"time\":%lld,\"got\":%lld,\"total\":%lld,\"code\":%lld,\"patch\":%s,\"delete_after\":%s,\"deleted\":%s,\"error\":",
+                  j->time, j->got, j->total, (long long)j->code, j->patch ? "true" : "false", j->delete_after ? "true" : "false",
+                  j->deleted ? "true" : "false");
         jb_str(b, j->error);
         jb_printf(b, "}");
     }
@@ -699,6 +709,7 @@ static void load_locked(void)
             j->got = json_num(item, "got", 0);
             j->total = json_num(item, "total", 0);
             j->code = (unsigned)json_num(item, "code", 0);
+            j->patch = json_bool(item, "patch", 0);
             j->delete_after = json_bool(item, "delete_after", 0);
             j->deleted = json_bool(item, "deleted", 0);
             json_str(item, "error", j->error, sizeof(j->error));
@@ -774,47 +785,74 @@ static long long stale_ms(void)
     return STALE_MS;
 }
 
-/* The PS5's words for an installation that ended */
-static int ended(const progress_t *p)
+/* The PS5's words for something installed; "playable" can come before the end */
+static int over(const progress_t *p)
 {
-    return !strcmp(p->status, "completed") || (!strcmp(p->status, "playable") && p->total > 0 && p->got >= p->total);
+    return !strcmp(p->status, "completed") || !strcmp(p->status, "playable");
+}
+
+static int whole(const progress_t *p)
+{
+    return p->total > 0 && p->got >= p->total;
+}
+
+static int failed(const progress_t *p)
+{
+    return p->error || !strcmp(p->status, "error");
+}
+
+/* An installation going on: any other word, or a game that can be played before all of it is in */
+static int working(const progress_t *p)
+{
+    return !failed(p) && (!over(p) || (!strcmp(p->status, "playable") && p->total > 0 && !whole(p)));
+}
+
+static int same(const progress_t *a, const progress_t *b)
+{
+    return !strcmp(a->status, b->status) && a->got == b->got && a->total == b->total && a->error == b->error;
 }
 
 static void submit(const job_t *copy)
 {
     char cid[49] = "";
     char err[160];
-    progress_t before = { 0 };
+    progress_t before[2];
     struct stat st;
+    int asked[2] = { -1, -1 }, patch = 0;
+    memset(before, 0, sizeof(before));
     /* Another installation may have taken the room since this one was queued */
     int gone = stat(copy->path, &st) != 0, full = !gone && !room_for(copy->info.size, err, sizeof(err));
-    /* An update has its game's content ID, and the PS5 goes on saying the game is installed: what it says now
-     * is not about this package */
-    int asked = gone || full || !copy->info.content_id[0] ? -1 : installer_poll(copy->info.content_id, &before);
-    int code = gone || full ? 0 : installer_submit(copy, cid, sizeof(cid));
+    /* What the PS5 says now is not about this package: a game installed before stays "playable" at 100%, and an
+     * update shares its content ID. Both records are read, as only the hand-over tells which one it will use. */
+    for (int i = 0; i < 2 && !gone && !full && copy->info.content_id[0]; i++) asked[i] = installer_poll(copy->info.content_id, i, &before[i]);
+    int code = gone || full ? 0 : installer_submit(copy, cid, sizeof(cid), &patch);
     if (full) log_line("pkg: %s: %s", file_name(copy), err);
     pthread_mutex_lock(&g_lock);
     job_t *j = find_locked(copy->id);
     if (j && (gone || full || code)) {
         finish_locked(j, P_FAILED, gone ? "gone" : full ? "space" : why((unsigned)code), (unsigned)code);
     } else if (j) {
-        j->known = !asked && (!cid[0] || !strcmp(cid, j->info.content_id));
-        j->before = before;
+        j->patch = patch;
+        j->since = now_ms();
+        j->known = !asked[patch] && (!cid[0] || !strcmp(cid, j->info.content_id));
+        j->before = before[patch];
         if (cid[0]) snprintf(j->info.content_id, sizeof(j->info.content_id), "%s", cid);
         g_said[0] = 0;
-        log_line("pkg: the PS5 took %s (%s), its status before: %s, %lld of %lld bytes (0x%08x)", file_name(j), j->info.content_id,
-                 before.status[0] ? before.status : "none", before.got, before.total, (unsigned)asked);
+        for (int i = 0; i < 2; i++)
+            log_line("pkg: before it, the %s's record: %s, %lld of %lld bytes, error 0x%08x (0x%08x)", i ? "update" : "game",
+                     before[i].status[0] ? before[i].status : "no answer", before[i].got, before[i].total, before[i].error, (unsigned)asked[i]);
+        log_line("pkg: the PS5 took %s (%s) as %s", file_name(j), j->info.content_id, patch ? "an update" : "a game or DLC");
         save_locked();
     }
     pthread_mutex_unlock(&g_lock);
 }
 
-/* 1 when p is about this installation: it was seen going on, or the PS5 knew of no installation that ended, or
- * that one was of another size. A job left by an earlier run of the payload has only the first way. */
+/* 1 when p is about this installation: it was seen going on, or the PS5 knew of nothing installed, or of
+ * something of another size. A job left by an earlier run of the payload has only the first way. */
 static int about_this(job_t *j, const progress_t *p)
 {
-    if (!ended(p)) j->moved = 1;
-    return j->moved || (j->known && (!ended(&j->before) || p->got != j->before.got || p->total != j->before.total));
+    if (working(p) && !same(p, &j->before)) j->moved = 1;
+    return j->moved || (j->known && (!over(&j->before) || (p->total > 0 && (p->got != j->before.got || p->total != j->before.total))));
 }
 
 static void follow(const job_t *copy)
@@ -822,7 +860,7 @@ static void follow(const job_t *copy)
     progress_t p;
     char del_path[FS_PATH_MAX] = "";
     int del_id = 0;
-    int err = installer_poll(copy->info.content_id, &p);
+    int err = installer_poll(copy->info.content_id, copy->patch, &p);
     if (!err && strcmp(g_said, p.status)) {
         snprintf(g_said, sizeof(g_said), "%s", p.status);
         log_line("pkg: status %s, %lld of %lld bytes, error 0x%08x", p.status, p.got, p.total, p.error);
@@ -833,24 +871,32 @@ static void follow(const job_t *copy)
         pthread_mutex_unlock(&g_lock);
         return;
     }
+    long long now = now_ms();
     if (err || !p.status[0] || !strcmp(p.status, "none")) {
-        if (!j->silent) j->silent = now_ms();
-        else if (now_ms() - j->silent >= SILENT_MS) finish_locked(j, P_UNKNOWN, "unknown", (unsigned)err);
-    } else if (!p.error && strcmp(p.status, "error") && !about_this(j, &p)) {
+        if (!j->silent) j->silent = now;
+        /* The PS5 drops an update's record once it is in. Nothing said it ended, so the file stays. */
+        if (!err && j->patch && j->full && now - j->silent >= GONE_MS) finish_locked(j, P_DONE, "", 0);
+        else if (now - j->silent >= SILENT_MS) finish_locked(j, P_UNKNOWN, "unknown", (unsigned)err);
+    } else if (failed(&p)) {
         j->silent = 0;
-        if (!j->stale) j->stale = now_ms();
-        else if (now_ms() - j->stale >= stale_ms()) finish_locked(j, P_UNKNOWN, "unknown", 0);
+        if (j->moved || !j->known || !same(&p, &j->before) || now - j->since >= OLD_ERROR_MS) finish_locked(j, P_FAILED, why(p.error), p.error);
     } else {
+        int mine = about_this(j, &p), ended = mine && over(&p) && (whole(&p) || !strcmp(p.status, "completed"));
         j->silent = 0;
-        j->got = p.got;
-        j->total = p.total;
+        if (mine) {
+            j->got = p.got;
+            j->total = p.total;
+            j->full = whole(&p);
+        }
+        /* Going on, or ended. Any other answer, once it stays the same for long enough, will not tell more. */
+        if (ended || (j->moved && working(&p))) j->stale = 0;
+        else if (!j->stale || !same(&p, &j->last)) j->stale = now;
+        else if (now - j->stale >= stale_ms()) finish_locked(j, P_UNKNOWN, "unknown", 0);
+        j->last = p;
         /* A package can be "playable" before its installation ended */
-        int played = !strcmp(p.status, "playable") && ended(&p);
-        if (!played) j->playable = 0;
-        else if (!j->playable) j->playable = now_ms();
-        if (p.error || !strcmp(p.status, "error")) {
-            finish_locked(j, P_FAILED, why(p.error), p.error);
-        } else if (!strcmp(p.status, "completed") || (j->playable && now_ms() - j->playable >= PLAYABLE_MS)) {
+        if (!ended) j->playable = 0;
+        else if (!j->playable) j->playable = now;
+        if (ended && (!strcmp(p.status, "completed") || now - j->playable >= PLAYABLE_MS)) {
             finish_locked(j, P_DONE, "", 0);
             if (j->delete_after) {
                 snprintf(del_path, sizeof(del_path), "%s", j->path);
@@ -900,8 +946,7 @@ static void *worker(void *arg)
         pthread_mutex_unlock(&g_lock);
         if (have && fresh) submit(&copy);
         else if (have) follow(&copy);
-        /* Asked soon after the hand-over: a small package ends before a whole POLL_MS, and must be seen going on */
-        int wait = !have ? 500 : fresh ? FIRST_POLL_MS : POLL_MS;
+        int wait = !have ? 500 : fresh || now_ms() - copy.since < EAGER_MS ? EAGER_POLL_MS : POLL_MS;
         for (int i = 0; i < wait / 100 && g_running; i++) sleep_ms(100);
     }
     return NULL;
