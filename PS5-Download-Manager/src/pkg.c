@@ -31,9 +31,17 @@
 #define ICON_MAX       (4 * 1024 * 1024)
 #define GAMES_MAX      500       /* game folders said in one folder */
 #define POLL_MS        1500
-#define SILENT_POLLS   20        /* this many without an answer, and how it went is not known */
+#define FIRST_POLL_MS  300
+#define SILENT_MS      60000     /* this long without an answer, and how it went is not known */
+#define STALE_MS       120000    /* this long with the answer of an earlier installation: the same */
 #define PLAYABLE_MS    5000      /* "playable" at 100% stayed so for 30 s on PS5 14.42 (26 Dec); 5 s confirms completion promptly */
 #define ROOM_MARGIN    (512LL * 1024 * 1024)  /* left free on the console after an installation */
+
+typedef struct {
+    char status[17];
+    long long got, total;
+    unsigned error;
+} progress_t;
 
 #define ERR_SPACE      0x80b21104u
 #define ERR_SPACE_2    0x80a30002u
@@ -49,8 +57,10 @@ typedef struct {
     long long time, got, total;
     unsigned code;
     char error[192];
-    int silent;                  /* polls in a row without an answer */
+    long long silent, stale;     /* since when there is no answer, or only an earlier installation's; 0 for not so */
     long long playable;          /* since when, 0 for not yet */
+    int known, moved;            /* `before` was asked for; this installation was seen going on */
+    progress_t before;           /* what the PS5 said about this content ID before this installation */
     int delete_after, deleted;   /* remove the file after P_DONE */
 } job_t;
 
@@ -59,12 +69,7 @@ typedef struct {
     pkg_info_t info;
 } found_t;
 
-typedef struct {
-    char status[17];
-    long long got, total;
-    unsigned error;
-} progress_t;
-
+static char g_said[17];           /* the last status logged */
 static pthread_mutex_t g_lock = PTHREAD_MUTEX_INITIALIZER;
 static job_t g_jobs[MAX_JOBS];   /* oldest first */
 static int g_n;
@@ -567,12 +572,13 @@ static int installer_poll(const char *content_id, progress_t *p)
 
 #else
 
-/* On a PC: a stand-in that takes every package and finishes it in a few polls */
+/* On a PC: a stand-in that takes every package and finishes it in a few polls. In the tests, PS5DM_INSTALLER
+ * holds its answers instead, "status got total" each with a comma between them, and the last one stays. */
 static int g_polls;
 
 static int installer_submit(const job_t *j, char *content_id, size_t n)
 {
-    g_polls = 0;
+    if (!getenv("PS5DM_INSTALLER")) g_polls = 0;
     snprintf(content_id, n, "%s", j->info.content_id);
     return 0;
 }
@@ -581,6 +587,16 @@ static int installer_poll(const char *content_id, progress_t *p)
 {
     (void)content_id;
     memset(p, 0, sizeof(*p));
+    const char *a = getenv("PS5DM_INSTALLER");
+    if (a) {
+        static const char *from;
+        const char *next;
+        if (a != from) g_polls = 0;
+        from = a;
+        for (int i = 0; i < g_polls && (next = strchr(a, ',')) != NULL; i++) a = next + 1;
+        if (strchr(a, ',')) g_polls++;
+        return sscanf(a, "%16s %lld %lld", p->status, &p->got, &p->total) == 3 ? 0 : -1;
+    }
     g_polls++;
     p->total = 4;
     p->got = g_polls < 4 ? g_polls : 4;
@@ -749,13 +765,32 @@ static const char *why(unsigned code)
     return code == ERR_SPACE || code == ERR_SPACE_2 ? "space" : code == ERR_REFUSED ? "refused" : "installer";
 }
 
+static long long stale_ms(void)
+{
+#ifndef __PROSPERO__
+    const char *e = getenv("PS5DM_STALE_MS");
+    if (e) return atoll(e);
+#endif
+    return STALE_MS;
+}
+
+/* The PS5's words for an installation that ended */
+static int ended(const progress_t *p)
+{
+    return !strcmp(p->status, "completed") || (!strcmp(p->status, "playable") && p->total > 0 && p->got >= p->total);
+}
+
 static void submit(const job_t *copy)
 {
     char cid[49] = "";
     char err[160];
+    progress_t before = { 0 };
     struct stat st;
     /* Another installation may have taken the room since this one was queued */
     int gone = stat(copy->path, &st) != 0, full = !gone && !room_for(copy->info.size, err, sizeof(err));
+    /* An update has its game's content ID, and the PS5 goes on saying the game is installed: what it says now
+     * is not about this package */
+    int asked = gone || full || !copy->info.content_id[0] ? -1 : installer_poll(copy->info.content_id, &before);
     int code = gone || full ? 0 : installer_submit(copy, cid, sizeof(cid));
     if (full) log_line("pkg: %s: %s", file_name(copy), err);
     pthread_mutex_lock(&g_lock);
@@ -763,24 +798,33 @@ static void submit(const job_t *copy)
     if (j && (gone || full || code)) {
         finish_locked(j, P_FAILED, gone ? "gone" : full ? "space" : why((unsigned)code), (unsigned)code);
     } else if (j) {
+        j->known = !asked && (!cid[0] || !strcmp(cid, j->info.content_id));
+        j->before = before;
         if (cid[0]) snprintf(j->info.content_id, sizeof(j->info.content_id), "%s", cid);
-        j->silent = 0;
-        j->playable = 0;
-        log_line("pkg: the PS5 took %s (%s)", file_name(j), j->info.content_id);
+        g_said[0] = 0;
+        log_line("pkg: the PS5 took %s (%s), its status before: %s, %lld of %lld bytes (0x%08x)", file_name(j), j->info.content_id,
+                 before.status[0] ? before.status : "none", before.got, before.total, (unsigned)asked);
         save_locked();
     }
     pthread_mutex_unlock(&g_lock);
 }
 
+/* 1 when p is about this installation: it was seen going on, or the PS5 knew of no installation that ended, or
+ * that one was of another size. A job left by an earlier run of the payload has only the first way. */
+static int about_this(job_t *j, const progress_t *p)
+{
+    if (!ended(p)) j->moved = 1;
+    return j->moved || (j->known && (!ended(&j->before) || p->got != j->before.got || p->total != j->before.total));
+}
+
 static void follow(const job_t *copy)
 {
-    static char said[17];
     progress_t p;
     char del_path[FS_PATH_MAX] = "";
     int del_id = 0;
     int err = installer_poll(copy->info.content_id, &p);
-    if (!err && strcmp(said, p.status)) {
-        snprintf(said, sizeof(said), "%s", p.status);
+    if (!err && strcmp(g_said, p.status)) {
+        snprintf(g_said, sizeof(g_said), "%s", p.status);
         log_line("pkg: status %s, %lld of %lld bytes, error 0x%08x", p.status, p.got, p.total, p.error);
     }
     pthread_mutex_lock(&g_lock);
@@ -790,13 +834,18 @@ static void follow(const job_t *copy)
         return;
     }
     if (err || !p.status[0] || !strcmp(p.status, "none")) {
-        if (++j->silent >= SILENT_POLLS) finish_locked(j, P_UNKNOWN, "unknown", (unsigned)err);
+        if (!j->silent) j->silent = now_ms();
+        else if (now_ms() - j->silent >= SILENT_MS) finish_locked(j, P_UNKNOWN, "unknown", (unsigned)err);
+    } else if (!p.error && strcmp(p.status, "error") && !about_this(j, &p)) {
+        j->silent = 0;
+        if (!j->stale) j->stale = now_ms();
+        else if (now_ms() - j->stale >= stale_ms()) finish_locked(j, P_UNKNOWN, "unknown", 0);
     } else {
         j->silent = 0;
         j->got = p.got;
         j->total = p.total;
         /* A package can be "playable" before its installation ended */
-        int played = !strcmp(p.status, "playable") && p.total > 0 && p.got >= p.total;
+        int played = !strcmp(p.status, "playable") && ended(&p);
         if (!played) j->playable = 0;
         else if (!j->playable) j->playable = now_ms();
         if (p.error || !strcmp(p.status, "error")) {
@@ -851,7 +900,9 @@ static void *worker(void *arg)
         pthread_mutex_unlock(&g_lock);
         if (have && fresh) submit(&copy);
         else if (have) follow(&copy);
-        for (int i = 0; i < (have ? POLL_MS : 500) / 100 && g_running; i++) sleep_ms(100);
+        /* Asked soon after the hand-over: a small package ends before a whole POLL_MS, and must be seen going on */
+        int wait = !have ? 500 : fresh ? FIRST_POLL_MS : POLL_MS;
+        for (int i = 0; i < wait / 100 && g_running; i++) sleep_ms(100);
     }
     return NULL;
 }

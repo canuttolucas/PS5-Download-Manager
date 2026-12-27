@@ -170,6 +170,81 @@ static void test_pkg_install_game_goes_before_its_update(void)
     pkg_stop();
 }
 
+/* Installs an update with the file deleted after it, over a stand-in that gives these answers */
+static int install_with(const char *answers, char *path, size_t n)
+{
+    char err[200] = "";
+    snprintf(path, n, "%s/over.pkg", g_root);
+    make_ps4(path, "Over It", "gp");
+    setenv("PS5DM_INSTALLER", answers, 1);
+    int ok = pkg_install(path, 1, err, sizeof(err));
+    for (int i = 0; i < 200 && pkg_is_active(); i++) sleep_ms(100);
+    return ok && !pkg_is_active();
+}
+
+static void test_pkg_install_over_an_installed_game_waits_for_its_own_end(void)
+{
+    /* arrange */
+    char path[400], file[400];
+    snprintf(file, sizeof(file), "%s/pkg.json", g_root);
+    unlink(file);
+    setenv("PS5DM_STALE_MS", "2000", 1);
+    pkg_init(g_root);
+    /* act and assert: the game is installed, and the PS5 says only that */
+    check(install_with("playable 10 10", path, sizeof(path)) && says(pkg_json, "\"id\":1,\"state\":\"unknown\""), "the game's own status does not end the update");
+    check(access(path, F_OK) == 0, "and the update's file is kept");
+    check(install_with("completed 10 10,playable 10 10,completed 10 10", path, sizeof(path)) && says(pkg_json, "\"id\":2,\"state\":\"unknown\"") &&
+          access(path, F_OK) == 0, "nor do other words for the same installation");
+    check(install_with("playable 10 10,playable 10 10,installing 2 5,completed 10 10", path, sizeof(path)) && says(pkg_json, "\"id\":3,\"state\":\"done\""),
+          "seen going on, it ends installed");
+    check(access(path, F_OK) != 0 && says(pkg_json, "\"deleted\":true"), "and its file is deleted");
+    check(install_with("completed 10 10,completed 5 5", path, sizeof(path)) && says(pkg_json, "\"id\":4,\"state\":\"done\""), "another size is another installation");
+    check(install_with("none 0 0,completed 5 5", path, sizeof(path)) && says(pkg_json, "\"id\":5,\"state\":\"done\"") && access(path, F_OK) != 0,
+          "a small package on a clean console ends at once");
+    check(install_with("? ? ?,completed 5 5", path, sizeof(path)) && says(pkg_json, "\"id\":6,\"state\":\"unknown\"") && access(path, F_OK) == 0,
+          "with no answer before it, it must be seen going on");
+    pkg_stop();
+    unsetenv("PS5DM_INSTALLER");
+    unsetenv("PS5DM_STALE_MS");
+    unlink(path);
+    unlink(file);
+}
+
+static void leave_installing(const char *file, const char *path)
+{
+    FILE *f = fopen(file, "wb");
+    if (!f) return;
+    fprintf(f, "{\"installs\":[{\"id\":1,\"state\":\"installing\",\"path\":\"%s\",\"content_id\":\"UP0000-CUSA12345_00-TESTTESTTESTTEST\",\"delete_after\":true}]}", path);
+    fclose(f);
+}
+
+static void test_pkg_init_with_an_installation_left_open_needs_to_see_it_go_on(void)
+{
+    /* arrange: the payload died after it wrote "installing" */
+    char path[400], file[400];
+    snprintf(path, sizeof(path), "%s/left.pkg", g_root);
+    snprintf(file, sizeof(file), "%s/pkg.json", g_root);
+    make_ps4(path, "Left Open", "gp");
+    leave_installing(file, path);
+    setenv("PS5DM_STALE_MS", "1000", 1);
+    setenv("PS5DM_INSTALLER", "completed 10 10", 1);
+    /* act */
+    pkg_init(g_root);
+    for (int i = 0; i < 100 && pkg_is_active(); i++) sleep_ms(100);
+    /* assert */
+    check(says(pkg_json, "\"state\":\"unknown\"") && access(path, F_OK) == 0, "one that may never have been handed over is not called installed, nor deleted");
+    pkg_stop();
+    leave_installing(file, path);
+    setenv("PS5DM_INSTALLER", "installing 2 5,completed 5 5", 1);
+    pkg_init(g_root);
+    for (int i = 0; i < 100 && pkg_is_active(); i++) sleep_ms(100);
+    check(says(pkg_json, "\"state\":\"done\"") && access(path, F_OK) != 0, "one still going on is followed to its end");
+    pkg_stop();
+    unsetenv("PS5DM_INSTALLER");
+    unsetenv("PS5DM_STALE_MS");
+    unlink(file);
+}
+
 static void test_exhistory_follows_the_files(void)
 {
     /* arrange */
@@ -305,6 +380,8 @@ int main(void)
     fs_set_roots(roots, 1);
     test_pkg_read_tells_games_updates_and_dlc();
     test_pkg_install_game_goes_before_its_update();
+    test_pkg_install_over_an_installed_game_waits_for_its_own_end();
+    test_pkg_init_with_an_installation_left_open_needs_to_see_it_go_on();
     test_pkg_install_bigger_than_free_space_refused();
     test_pkg_check_tells_size_and_free_space();
     test_pkg_icon_from_package_and_game_folder_shown();

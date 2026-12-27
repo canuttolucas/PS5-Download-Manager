@@ -174,9 +174,10 @@ The tile opens `/start` (`web/start.html`), not the page. Its AppCache manifest 
 - `pkg.c` reads the header of a package (PS4 `CNT`, PS5 `FIH`) and its `param.sfo` or `param.json`: name, title id, version, and whether it is a game, an update or a DLC. Anything else is refused before the PS5 sees it.
 - Installing is `sceAppInstUtilInstallByPackage` in our own process, with the rights it needs held only during the call: the system's from firmware 11 on, ShellCore's before. After a refusal the library is started again and tried once more. `/data` is given as `/user/data`, where the installer sees it.
 - One package at a time. A game goes before its own update, and the update before the DLC.
-- "Installed" needs the PS5's word: `sceAppInstUtilGetInstallStatus` says completed, or stays playable with everything copied. When it stops answering, the state is `unknown` and the page says to look at the PS5's notifications.
+- "Installed" needs the PS5's word: `sceAppInstUtilGetInstallStatus` says completed, or stays playable with everything copied. When it stops answering for 60 s, the state is `unknown` and the page says to look at the PS5's notifications.
+- An update has its game's content ID, and the status of the game is what the PS5 may answer at first. The status is asked once before the package is handed over. An answer that says "installed" counts only when this installation was seen going on, when there was nothing installed before, or when the size is another one. With none of these for 2 minutes, the state is `unknown` and the file is kept. What a PS5 answers for an update over its installed game was not seen yet: the log has it (`its status before`, `pkg: status`).
 - A package being installed, or the folder it is in, cannot be moved, renamed or deleted. The payload deletes a package only after its installation is done, and only when the user turned on auto-delete or ticked it for that installation. Auto-delete and the 3-second auto-install countdown after a download are settings, both off by default.
-- The list survives a restart. A package that was being installed is followed again.
+- The list survives a restart. A package that was being installed is followed again, and is called installed only if it is seen still going on.
 
 ### Headers of a link
 
