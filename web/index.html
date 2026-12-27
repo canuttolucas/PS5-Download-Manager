@@ -2696,6 +2696,45 @@ $("pick-folder").onclick = async function () {
 };
 
 function stat(label, value) { const d = el("div"); d.appendChild(el("b", "", label)); d.appendChild(el("span", "", value)); return d; }
+/* The lists are drawn again every second. A button that is still there must stay the same element: a new one drops
+ * the controller's focus, and a press that began on the old one is lost. */
+function sameNode(a, b) {
+  if (a.nodeName !== b.nodeName) return false;
+  if (a.nodeType !== 1) return true;
+  const first = function (e) { return (e.getAttribute("class") || "").split(" ")[0]; };
+  return a.getAttribute("data-key") === b.getAttribute("data-key") && first(a) === first(b)
+    && (a.nodeName !== "BUTTON" || a.textContent === b.textContent);
+}
+function morph(old, fresh) {
+  const left = Array.from(old.childNodes);
+  const nodes = Array.from(fresh.childNodes).map(function (f) {
+    const i = left.findIndex(function (o) { return sameNode(o, f); });
+    if (i < 0) return f;
+    const o = left.splice(i, 1)[0];
+    if (o.nodeType !== 1) { if (o.nodeValue !== f.nodeValue) o.nodeValue = f.nodeValue; return o; }
+    /* The bar's animation keeps its own phase: only a new bar needs one */
+    const phase = o.style && o.style.getPropertyValue("--phase");
+    if (phase) f.style.setProperty("--phase", phase);
+    Array.from(o.attributes).forEach(function (a) { if (!f.hasAttribute(a.name)) o.removeAttribute(a.name); });
+    Array.from(f.attributes).forEach(function (a) { if (o.getAttribute(a.name) !== a.value) o.setAttribute(a.name, a.value); });
+    if (o.nodeName === "INPUT") o.checked = f.checked;
+    o.onclick = f.onclick; o.onchange = f.onchange;
+    morph(o, f);
+    return o;
+  });
+  left.forEach(function (o) { old.removeChild(o); });
+  let at = old.firstChild;
+  nodes.forEach(function (n) { if (n === at) at = at.nextSibling; else old.insertBefore(n, at); });
+}
+function redraw(box, fresh) {
+  const was = document.activeElement, inside = was && was !== box && box.contains(was);
+  const row = inside && was.closest("[data-key]");
+  morph(box, fresh);
+  if (!inside || document.activeElement === was) return;
+  /* The focused button is gone: the next one in the same item, never one that deletes */
+  const to = was.isConnected ? was : (row && row.isConnected && row.querySelector("button:not(.danger):not(:disabled)")) || document.querySelector("nav button.sel");
+  if (to) to.focus({ preventScroll: true });
+}
 function actionBtn(text, fn, cls) { const b = el("button", "btn small" + (cls ? " " + cls : ""), text); b.onclick = fn; return b; }
 
 async function act(fn) { try { await fn(); } catch (e) { await modal({ title: t("job_failed", { error: errText(e.message) }), no: null }); } poll(); }
@@ -2711,8 +2750,7 @@ function progressBar(status, pct) {
 }
 
 function renderDownloads() {
-  const list = $("dl-list"); if (!list) return;
-  list.innerHTML = "";
+  const list = el("div");
   const items = state && state.downloads ? state.downloads.filter(function (d) { return d.state !== "done"; }).reverse() : [];
   const live = $("live-strip"), active = items.find(function (d) { return d.state === "running"; });
   live.hidden = !active;
@@ -2728,9 +2766,9 @@ function renderDownloads() {
       live.appendChild(progressBar("running", pct));
     }
   }
-  if (!items.length) { if (!(state && state.torbox && state.torbox.length)) list.appendChild(el("p", "empty", t("no_downloads"))); return; }
+  if (!items.length) { if (!(state && state.torbox && state.torbox.length)) list.appendChild(el("p", "empty", t("no_downloads"))); redraw($("dl-list"), list); return; }
   items.forEach(function (d) {
-    const box = el("div", "dl");
+    const box = el("div", "dl"); box.setAttribute("data-key", d.id);
     const title = el("div", "name", d.name || d.host);
     const page = d.state === "failed" && pageOpen(d.id);
     title.appendChild(el("span", "badge " + (page ? "running" : d.state), t(page ? "st_page" : "st_" + d.state)));
@@ -2779,6 +2817,7 @@ function renderDownloads() {
     box.appendChild(a);
     list.appendChild(box);
   });
+  redraw($("dl-list"), list);
 }
 
 /* ---------- TorBox ---------- */
@@ -2861,10 +2900,10 @@ function renderTorbox() {
   const jobs = state.torbox || [], nowList = lang + JSON.stringify(jobs);
   if (nowList === tbListShown) return;
   tbListShown = nowList;
-  const list = $("tb-list"); list.innerHTML = "";
+  const list = el("div");
   const badge = { adding: "queued", waiting: "running", choose: "paused", failed: "failed" };
   jobs.forEach(function (j) {
-    const box = el("div", "dl"), id = j.id;
+    const box = el("div", "dl"), id = j.id; box.setAttribute("data-key", id);
     const title = el("div", "name", j.name || t("tb_magnet"));
     const stKey = j.state === "waiting" && j.finalizing ? "tb_st_finalizing" : "tb_st_" + j.state;
     title.appendChild(el("span", "badge " + badge[j.state], t(stKey)));
@@ -2913,6 +2952,7 @@ function renderTorbox() {
     box.appendChild(a);
     list.appendChild(box);
   });
+  redraw($("tb-list"), list);
 }
 
 /* ---------- history ---------- */
@@ -2953,11 +2993,12 @@ async function loadHistory() {
 }
 function startJob(path, body) { act(async function () { await api("POST", path, body); jobWatch = true; }); }
 function renderHistory() {
-  const list = $("history"); list.innerHTML = "";
-  if (!historyData.length) { list.appendChild(el("p", "empty", t("no_history"))); return; }
+  const list = el("div");
+  if (!historyData.length) { list.appendChild(el("p", "empty", t("no_history"))); redraw($("history"), list); return; }
   historyData.forEach(function (h) {
     const box = el("div", "dl"), title = el("div", "name", h.name), dir = parentOf(h.path), a = el("div", "actions");
     title.appendChild(el("span", "badge " + h.state, t("h_" + h.state)));
+    box.setAttribute("data-key", h.id);
     box.appendChild(title);
     box.appendChild(el("p", "hint", (h.size > 0 ? fmtBytes(h.size) + " · " : "") + fmtDate(h.time) + " · " + placeText(dir)));
     if (h.state === "done") {
@@ -2977,6 +3018,7 @@ function renderHistory() {
     box.appendChild(a);
     list.appendChild(box);
   });
+  redraw($("history"), list);
 }
 
 /* ---------- extraction history ---------- */
@@ -2989,10 +3031,9 @@ async function loadExtractions() {
 /* The extraction running now, shown like a download; its speed is worked out here from the job's progress */
 let exSpeed = { path: "", done: 0, at: 0, rate: 0 };
 function renderExNow() {
-  const box = $("ex-now"); if (!box) return;
+  const box = el("div");
   const j = state && state.job;
-  box.innerHTML = "";
-  if (!j || j.op !== "extract" || j.state !== "running") { exSpeed = { path: "", done: 0, at: 0, rate: 0 }; return; }
+  if (!j || j.op !== "extract" || j.state !== "running") { exSpeed = { path: "", done: 0, at: 0, rate: 0 }; redraw($("ex-now"), box); return; }
   const now = Date.now();
   if (exSpeed.path !== j.path || j.done < exSpeed.done) exSpeed = { path: j.path, done: j.done, at: now, rate: 0 };
   else if (now - exSpeed.at >= 900) {
@@ -3016,6 +3057,7 @@ function renderExNow() {
   a.appendChild(actionBtn(t("cancel"), function () { api("POST", "/api/fs/job/cancel").catch(function () {}); }, "danger"));
   row.appendChild(a);
   box.appendChild(row);
+  redraw($("ex-now"), box);
 }
 /* Rest mode freezes the payload: said under the downloads while something runs, and first in Help */
 function renderRestHint() {
@@ -3035,11 +3077,12 @@ function renderFaq() {
   }
 }
 function renderExtractions() {
-  const list = $("ex-history"); list.innerHTML = "";
-  if (!exData.length) { list.appendChild(el("p", "empty", t("no_ex"))); return; }
+  const list = el("div");
+  if (!exData.length) { list.appendChild(el("p", "empty", t("no_ex"))); redraw($("ex-history"), list); return; }
   exData.forEach(function (x) {
     const box = el("div", "dl"), title = el("div", "name", x.name), a = el("div", "actions");
     title.appendChild(el("span", "badge " + x.state, t("ex_" + x.state)));
+    box.setAttribute("data-key", x.id);
     box.appendChild(title);
     box.appendChild(el("p", "hint", fmtDate(x.time) + " · " + x.out));
     if (x.state === "failed" && x.error) { if (x.code === "exists") box.appendChild(el("p", "msg bad", t("exists", { name: x.error }))); else errBox(box, x.error, "extract"); }
@@ -3059,6 +3102,7 @@ function renderExtractions() {
     box.appendChild(a);
     list.appendChild(box);
   });
+  redraw($("ex-history"), list);
 }
 
 /* ---------- packages ---------- */
@@ -3287,13 +3331,13 @@ function pkgHead(p, title) {
   return head;
 }
 function renderPkg() {
-  const jobs = $("pkg-installs"), found = $("pkg-found");
-  jobs.innerHTML = ""; found.innerHTML = "";
+  const jobs = el("div"), found = el("div");
   if (!pkgData.installs.length) jobs.appendChild(el("p", "empty", t("no_installs")));
   const busy = {}, installed = {}, there = {};
   pkgData.found.forEach(function (p) { there[p.path] = true; });
   pkgData.installs.forEach(function (p) {
     const box = el("div", "dl"), title = el("div", "name pkg-name"), a = el("div", "actions");
+    box.setAttribute("data-key", p.id);
     title.appendChild(el("span", "", p.name || baseName(p.path)));
     if (p.state === "waiting" || p.state === "installing") busy[p.path] = true;
     if (p.state === "done") installed[p.path] = true;
@@ -3327,6 +3371,7 @@ function renderPkg() {
   else if (!pkgData.found.length) found.appendChild(el("p", "empty", t("no_found")));
   pkgData.found.forEach(function (p) {
     const box = el("div", "dl"), a = el("div", "actions");
+    box.setAttribute("data-key", p.path);
     const title = el("div", "name pkg-name");
     title.appendChild(el("span", "", p.name || baseName(p.path)));
     const loc = pkgLocBadge(p.path);
@@ -3348,6 +3393,7 @@ function renderPkg() {
     box.appendChild(a);
     found.appendChild(box);
   });
+  redraw($("pkg-installs"), jobs); redraw($("pkg-found"), found);
 }
 $("pkg-scan").onclick = scanPkg;
 $("pkg-other").onclick = function () { showTab("fs"); };
@@ -3361,12 +3407,11 @@ function pageOpen(id) {
 }
 let catchShown = "", catchClosed = "";
 function renderCatch() {
-  const c = state && state.catch, box = $("catch"), now = lang + JSON.stringify(c || null);
+  const c = state && state.catch, card = $("catch"), box = el("div"), now = lang + JSON.stringify(c || null);
   if (now === catchShown) return;
   catchShown = now;
-  box.hidden = !c || JSON.stringify(c) === catchClosed;
-  box.innerHTML = "";
-  if (box.hidden) return;
+  card.hidden = !c || JSON.stringify(c) === catchClosed;
+  if (card.hidden) return;
   const earlierOnly = c.state === "choose" && c.files.length === 1 && c.files[0].earlier;
   const key = earlierOnly ? "catch_choose_earlier" : "catch_" + c.state + (c.state === "failed" ? "_" + c.error : "");
   const head = el("div", "row");
@@ -3395,6 +3440,7 @@ function renderCatch() {
     a.appendChild(actionBtn(t("catch_stop"), function () { act(function () { return api("POST", "/api/catch/cancel"); }); }));
     box.appendChild(a);
   }
+  redraw(card, box);
 }
 
 /* ---------- extraction ---------- */
