@@ -2,7 +2,7 @@ build/
 dist/
 *.elf
 # Third-party payloads kept in the collection
-!/kstuff/kstuff.elf
+!/kstuff/kstuff-14xx.elf
 anotacoes/
 third_party/
 tests/archives/

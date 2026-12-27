@@ -15,7 +15,7 @@ A collection of PS5 payloads, one folder per package. `CLAUDE.md` only points he
 PS5 Download Manager updates itself from this repository's latest release, and looks there for `PS5-Download-Manager.elf`.
 
 - Only PS5 Download Manager uses `vX.Y.Z` tags and is marked as the latest release.
-- Any other package uses a prefixed tag, such as `kstuff-v0.1.6`, and `gh release create --latest=false`.
+- Any other package uses a prefixed tag, such as `kstuff-v1.06`, and `gh release create --latest=false`.
 
 ## Merging from upstream
 
