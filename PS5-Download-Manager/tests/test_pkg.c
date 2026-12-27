@@ -37,6 +37,8 @@ static void le(unsigned char *p, unsigned v, int n)
 }
 
 /* A PS4 package with a param.sfo holding TITLE and CATEGORY */
+static unsigned g_content;   /* 0 for the usual content ID, or the end of another one */
+
 static void make_ps4(const char *path, const char *title, const char *category)
 {
     static unsigned char f[0x800];
@@ -45,6 +47,7 @@ static void make_ps4(const char *path, const char *title, const char *category)
     be32(f + 0x10, 1);
     be32(f + 0x18, 0x100);
     memcpy(f + 0x40, "UP0000-CUSA12345_00-TESTTESTTESTTEST", 36);
+    if (g_content) snprintf((char *)f + 0x40 + 32, 5, "%04u", g_content);
     be32(f + 0x100, 0x1000);
     be32(f + 0x110, 0x200);
     be32(f + 0x114, 0x100);
@@ -170,14 +173,35 @@ static void test_pkg_install_game_goes_before_its_update(void)
     pkg_stop();
 }
 
-/* Installs an update with the file deleted after it, over a stand-in that gives these answers */
-static int install_with(const char *answers, char *path, size_t n)
+/* The file is deleted a moment after the installation is called done */
+static int went(const char *path)
+{
+    for (int i = 0; i < 50 && access(path, F_OK) == 0; i++) sleep_ms(100);
+    return access(path, F_OK) != 0;
+}
+
+static int stays(const char *path)
+{
+    sleep_ms(300);
+    return access(path, F_OK) == 0;
+}
+
+static int start_with(const char *answers, char *path, size_t n)
 {
     char err[200] = "";
     snprintf(path, n, "%s/over.pkg", g_root);
     make_ps4(path, "Over It", "gp");
     setenv("PS5DM_INSTALLER", answers, 1);
-    int ok = pkg_install(path, 1, err, sizeof(err));
+    return pkg_install(path, 1, err, sizeof(err));
+}
+
+/* Installs a package of its own content ID, with the file deleted after it, over a stand-in that gives these answers */
+static int install_with(const char *answers, char *path, size_t n)
+{
+    static unsigned last;
+    g_content = ++last;
+    int ok = start_with(answers, path, n);
+    g_content = 0;
     for (int i = 0; i < 200 && pkg_is_active(); i++) sleep_ms(100);
     return ok && !pkg_is_active();
 }
@@ -192,16 +216,16 @@ static void test_pkg_install_over_an_installed_game_waits_for_its_own_end(void)
     pkg_init(g_root);
     /* act and assert: the game is installed, and the PS5 says only that */
     check(install_with("playable 10 10", path, sizeof(path)) && says(pkg_json, "\"id\":1,\"state\":\"unknown\""), "the game's own status does not end the update");
-    check(access(path, F_OK) == 0, "and the update's file is kept");
+    check(stays(path), "and the update's file is kept");
     check(install_with("completed 10 10,playable 10 10,completed 10 10", path, sizeof(path)) && says(pkg_json, "\"id\":2,\"state\":\"unknown\"") &&
-          access(path, F_OK) == 0, "nor do other words for the same installation");
+          stays(path), "nor do other words for the same installation");
     check(install_with("playable 10 10,playable 10 10,installing 2 5,completed 10 10", path, sizeof(path)) && says(pkg_json, "\"id\":3,\"state\":\"done\""),
           "seen going on, it ends installed");
-    check(access(path, F_OK) != 0 && says(pkg_json, "\"deleted\":true"), "and its file is deleted");
+    check(went(path) && says(pkg_json, "\"deleted\":true"), "and its file is deleted");
     check(install_with("completed 10 10,completed 5 5", path, sizeof(path)) && says(pkg_json, "\"id\":4,\"state\":\"done\""), "another size is another installation");
-    check(install_with("none 0 0,completed 5 5", path, sizeof(path)) && says(pkg_json, "\"id\":5,\"state\":\"done\"") && access(path, F_OK) != 0,
+    check(install_with("none 0 0,completed 5 5", path, sizeof(path)) && says(pkg_json, "\"id\":5,\"state\":\"done\"") && went(path),
           "a small package on a clean console ends at once");
-    check(install_with("? ? ?,completed 5 5", path, sizeof(path)) && says(pkg_json, "\"id\":6,\"state\":\"unknown\"") && access(path, F_OK) == 0,
+    check(install_with("? ? ?,completed 5 5", path, sizeof(path)) && says(pkg_json, "\"id\":6,\"state\":\"unknown\"") && stays(path),
           "with no answer before it, it must be seen going on");
     pkg_stop();
     unsetenv("PS5DM_INSTALLER");
@@ -229,18 +253,53 @@ static void test_pkg_install_of_an_update_follows_its_own_record(void)
     pkg_init(g_root);
     /* act and assert */
     check(update_with("none 0 0,none 0 0,installing 2 5,installing 2 5,playable 5 5", path, sizeof(path)) && says(pkg_json, "\"id\":1,\"state\":\"done\"") &&
-          access(path, F_OK) != 0, "an update ends with its own record, not with the game's");
-    check(update_with("playable 5 5", path, sizeof(path)) && says(pkg_json, "\"id\":2,\"state\":\"unknown\"") && access(path, F_OK) == 0,
+          went(path), "an update ends with its own record, not with the game's");
+    check(update_with("playable 5 5", path, sizeof(path)) && says(pkg_json, "\"id\":2,\"state\":\"unknown\"") && stays(path),
           "the record of an earlier update does not end this one");
     check(update_with("none 0 0,installing 2 5,promoting 5 5,none 0 0", path, sizeof(path)) && says(pkg_json, "\"id\":3,\"state\":\"done\"") &&
-          access(path, F_OK) == 0, "a record gone after all the bytes is an end, with the file kept");
+          stays(path), "a record gone after all the bytes is an end, with the file kept");
     check(install_with("error 0 0,error 0 0,error 0 0,installing 2 5,completed 5 5", path, sizeof(path)) && says(pkg_json, "\"id\":4,\"state\":\"done\""),
           "the error of an earlier try does not fail this one");
     check(install_with("none 0 0,installing 2 5,error 2 5", path, sizeof(path)) && says(pkg_json, "\"id\":5,\"state\":\"failed\"") &&
-          access(path, F_OK) == 0, "an error of its own does");
+          stays(path), "an error of its own does");
     check(install_with("playable 0 0", path, sizeof(path)) && says(pkg_json, "\"id\":6,\"state\":\"unknown\""), "an answer without sizes does not hold the queue");
-    check(install_with("completed 10 10,completed 0 0,completed 0 0,completed 10 10", path, sizeof(path)) && says(pkg_json, "\"id\":7,\"state\":\"unknown\"") &&
-          access(path, F_OK) == 0, "nor are sizes gone another size");
+    check(install_with("error 0 0 80a30002,installing 0 5 80a30002,installing 2 5,completed 5 5", path, sizeof(path)) && says(pkg_json, "\"id\":7,\"state\":\"done\""),
+          "nor does its code, left over while this one starts");
+    check(install_with("installing 2 5,installing 3 5,playable 5 5", path, sizeof(path)) && says(pkg_json, "\"id\":8,\"state\":\"done\"") && stays(path),
+          "with another installation going on before it, the file is kept");
+    check(install_with("error 0 0,playable 10 10", path, sizeof(path)) && says(pkg_json, "\"id\":9,\"state\":\"unknown\"") && stays(path),
+          "a game installed under an old error is not this installation");
+    check(install_with("completed 10 10,completed 0 0,completed 0 0,completed 10 10", path, sizeof(path)) && says(pkg_json, "\"id\":10,\"state\":\"unknown\"") &&
+          stays(path), "nor are sizes gone another size");
+    pkg_stop();
+    unsetenv("PS5DM_INSTALLER");
+    unsetenv("PS5DM_STALE_MS");
+    unlink(path);
+    unlink(file);
+}
+
+static void test_pkg_with_the_same_answer_for_long_waits_for_the_user(void)
+{
+    /* arrange */
+    char path[400], file[400];
+    snprintf(file, sizeof(file), "%s/pkg.json", g_root);
+    unlink(file);
+    setenv("PS5DM_STALE_MS", "1500", 1);
+    pkg_init(g_root);
+    /* act: the same content twice, the first one's record never seen */
+    check(start_with("playable 10 10", path, sizeof(path)), "the first is taken");
+    for (int i = 0; i < 100 && pkg_is_active(); i++) sleep_ms(100);
+    start_with("none 0 0,installing 2 5,completed 5 5", path, sizeof(path));
+    for (int i = 0; i < 100 && pkg_is_active(); i++) sleep_ms(100);
+    /* assert */
+    check(says(pkg_json, "\"id\":1,\"state\":\"unknown\"") && says(pkg_json, "\"id\":2,\"state\":\"done\"") && stays(path),
+          "after one of the same content that ended unknown, the file is kept");
+    start_with("none 0 0,installing 2 5", path, sizeof(path));
+    sleep_ms(1000);
+    check(says(pkg_json, "\"id\":3,\"state\":\"installing\"") && says(pkg_json, "\"stuck\":false") && !pkg_remove(3), "one going on stays on the list");
+    sleep_ms(2000);
+    check(says(pkg_json, "\"id\":3,\"state\":\"installing\"") && says(pkg_json, "\"stuck\":true"), "a long stage does not end it");
+    check(pkg_remove(3) && !pkg_is_active() && stays(path), "but the user may take it off, and the file stays");
     pkg_stop();
     unsetenv("PS5DM_INSTALLER");
     unsetenv("PS5DM_STALE_MS");
@@ -270,13 +329,13 @@ static void test_pkg_init_with_an_installation_left_open_needs_to_see_it_go_on(v
     pkg_init(g_root);
     for (int i = 0; i < 100 && pkg_is_active(); i++) sleep_ms(100);
     /* assert */
-    check(says(pkg_json, "\"state\":\"unknown\"") && access(path, F_OK) == 0, "one that may never have been handed over is not called installed, nor deleted");
+    check(says(pkg_json, "\"state\":\"unknown\"") && stays(path), "one that may never have been handed over is not called installed, nor deleted");
     pkg_stop();
     leave_installing(file, path, 0);
     setenv("PS5DM_INSTALLER", "installing 2 5,completed 5 5", 1);
     pkg_init(g_root);
     for (int i = 0; i < 100 && pkg_is_active(); i++) sleep_ms(100);
-    check(says(pkg_json, "\"state\":\"done\"") && access(path, F_OK) != 0, "one still going on is followed to its end");
+    check(says(pkg_json, "\"state\":\"done\"") && went(path), "one still going on is followed to its end");
     pkg_stop();
     make_ps4(path, "Left Open", "gp");
     leave_installing(file, path, 1);
@@ -284,7 +343,7 @@ static void test_pkg_init_with_an_installation_left_open_needs_to_see_it_go_on(v
     setenv("PS5DM_INSTALLER_PATCH", "installing 2 5,completed 5 5", 1);
     pkg_init(g_root);
     for (int i = 0; i < 100 && pkg_is_active(); i++) sleep_ms(100);
-    check(says(pkg_json, "\"state\":\"done\"") && access(path, F_OK) != 0, "and an update is still followed by its own record");
+    check(says(pkg_json, "\"state\":\"done\"") && went(path), "and an update is still followed by its own record");
     pkg_stop();
     unsetenv("PS5DM_INSTALLER_PATCH");
     unsetenv("PS5DM_INSTALLER");
@@ -429,6 +488,7 @@ int main(void)
     test_pkg_install_game_goes_before_its_update();
     test_pkg_install_over_an_installed_game_waits_for_its_own_end();
     test_pkg_install_of_an_update_follows_its_own_record();
+    test_pkg_with_the_same_answer_for_long_waits_for_the_user();
     test_pkg_init_with_an_installation_left_open_needs_to_see_it_go_on();
     test_pkg_install_bigger_than_free_space_refused();
     test_pkg_check_tells_size_and_free_space();

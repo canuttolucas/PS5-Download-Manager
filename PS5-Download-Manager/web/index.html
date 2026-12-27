@@ -3646,7 +3646,7 @@ function renderPkg() {
       box.appendChild(el("p", "msg ok", t("pkg_can_delete", { size: fmtBytes(p.size) })));
       del = actionBtn(t("pkg_delete"), function () { deletePkg(p.path); }, "danger");
     }
-    if (p.state !== "installing") a.appendChild(actionBtn(t("pkg_take_off"), function () {
+    if (p.state !== "installing" || p.stuck) a.appendChild(actionBtn(t("pkg_take_off"), function () {
       act(async function () { await api("DELETE", "/api/pkg/" + p.id); await loadPkg(); });
     }));
     if (del) a.appendChild(del);
