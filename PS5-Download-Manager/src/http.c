@@ -99,10 +99,34 @@ int http_url_resolve(const char *base, const char *location, char *out, size_t n
     return k > 0 && (size_t)k < n;
 }
 
+/* Where the host and port of a URL are, after the scheme and after a user name and password */
+static const char *host_at(const char *url, size_t *len)
+{
+    const char *s = strstr(url, "://");
+    s = s ? s + 3 : url;
+    *len = strcspn(s, "/?#");
+    for (size_t i = *len; i > 0; i--) {
+        if (s[i - 1] != '@') continue;
+        *len -= i;
+        return s + i;
+    }
+    return s;
+}
+
+void http_url_host(const char *url, char *out, size_t n)
+{
+    size_t len;
+    const char *h = host_at(url, &len);
+    snprintf(out, n, "%.*s", (int)len, h);
+}
+
 void http_url_for_log(const char *url, char *out, size_t n)
 {
-    size_t k = strcspn(url, "?#");
-    if (n) snprintf(out, n, "%.*s%s", (int)k, url, url[k] ? " (+query)" : "");
+    size_t k = strcspn(url, "?#"), len;
+    const char *s = strstr(url, "://"), *h = host_at(url, &len);
+    size_t scheme = s && s < url + k ? (size_t)(s + 3 - url) : 0;
+    if (!scheme) h = url;
+    if (n) snprintf(out, n, "%.*s%.*s%s", (int)scheme, url, (int)(url + k - h), h, url[k] ? " (+query)" : "");
 }
 
 /* strcasestr, which is not in every libc */
@@ -176,14 +200,6 @@ int http_url_name(const char *url, char *out, size_t n)
     while (start > o && url[start - 1] != '/') start--;
     pct_decode(url + start, end - start, out, n);
     return out[0] != 0;
-}
-
-/* The scheme, host and port of a URL, for errors and logs */
-static void url_host(const char *url, char *out, size_t n)
-{
-    const char *s = strstr(url, "://");
-    s = s ? s + 3 : url;
-    snprintf(out, n, "%.*s", (int)strcspn(s, "/?#"), s);
 }
 
 int http_same_site(const char *a, const char *b)
@@ -682,7 +698,7 @@ static http_conn_t *open_once(http_sess_t *s, const char *url, const char *range
 {
     char host[256], origin[288];
     int use_sess = s && !s->no_reuse && !__atomic_load_n(&g_reuse_disabled, __ATOMIC_RELAXED) && !h->method;
-    url_host(url, host, sizeof(host));
+    http_url_host(url, host, sizeof(host));
     url_origin(url, origin, sizeof(origin));
 
     for (int attempt = 0; attempt < 2; attempt++) {
@@ -1162,7 +1178,7 @@ http_conn_t *http_get_reuse(http_sess_t *s, const char *url, long long start, lo
             continue;
         }
         if (c->status < 200 || c->status >= 300) {
-            url_host(cur, where, sizeof(where));
+            http_url_host(cur, where, sizeof(where));
             /* Sites that check for a browser answer a page's link with a page and one of these */
             if (c->status == 401 || c->status == 403 || c->status == 503) read_kind(c->hdrs, c->hdr_len, info);
             snprintf(info->error, sizeof(info->error), "%s answered HTTP %d", where, c->status);

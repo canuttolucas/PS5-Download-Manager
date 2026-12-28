@@ -77,6 +77,22 @@ static void test_http_url_for_log_with_query_cuts_it(void)
     check(!strcmp(out, "https://h.example/a/b.bin (+query)"), "query not logged");
 }
 
+static void test_http_url_with_a_password_never_shows_it(void)
+{
+    /* arrange */
+    char log[128], host[128], at[128], none[128];
+    /* act */
+    http_url_for_log("http://user:p@ss@h.example:81/a/b.bin?k=1", log, sizeof(log));
+    http_url_host("http://user:p@ss@h.example:81/a/b.bin?k=1", host, sizeof(host));
+    http_url_for_log("https://h.example/@name/b.bin", at, sizeof(at));
+    http_url_host("https://h.example?next=http://u:p@x.example/", none, sizeof(none));
+    /* assert */
+    check(!strcmp(log, "http://h.example:81/a/b.bin (+query)"), "log: no user name nor password");
+    check(!strcmp(host, "h.example:81"), "host: no user name nor password");
+    check(!strcmp(at, "https://h.example/@name/b.bin"), "an @ in the path stays");
+    check(!strcmp(none, "h.example"), "an @ in the query is no user name");
+}
+
 static void test_http_disposition_name_forms_return_name(void)
 {
     /* arrange */
@@ -144,6 +160,7 @@ int main(void)
     test_http_url_resolve_forms_build_expected_urls();
     test_http_same_site_only_same_host_and_not_weaker();
     test_http_url_for_log_with_query_cuts_it();
+    test_http_url_with_a_password_never_shows_it();
     test_http_disposition_name_forms_return_name();
     test_http_url_name_encoded_path_decodes();
     test_http_looks_like_page_html_only();

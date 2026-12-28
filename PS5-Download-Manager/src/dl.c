@@ -204,18 +204,11 @@ static int inside(const char *path, const char *dir)
     return strncmp(path, dir, n) == 0 && (path[n] == 0 || path[n] == '/');
 }
 
-static void host_of(const char *url, char *out, size_t n)
-{
-    const char *s = strstr(url, "://");
-    s = s ? s + 3 : url;
-    snprintf(out, n, "%.*s", (int)strcspn(s, "/?#"), s);
-}
-
 static int is_torbox_host(const char *url)
 {
     char host[256];
     if (!url || !url[0]) return 0;
-    host_of(url, host, sizeof(host));
+    http_url_host(url, host, sizeof(host));
     char *colon = strchr(host, ':');
     if (colon) *colon = 0;
     size_t n = strlen(host);
@@ -293,7 +286,7 @@ static char *read_file(const char *path)
 static void record(const dl_t *d, int done)
 {
     char path[FS_PATH_MAX + 300], host[256];
-    host_of(d->url, host, sizeof(host));
+    http_url_host(d->url, host, sizeof(host));
     part_path(d, path, sizeof(path), "");
     history_add(d->id, d->name[0] ? d->name : host, path, d->size, done);
 }
@@ -1382,7 +1375,7 @@ static int fail_locked(dl_t *d, const char *msg, int cert, char *name, size_t n)
     d->speed = 0;
     d->open = 0;
     if (d->name[0]) snprintf(name, n, "%s", d->name);
-    else host_of(d->url, name, n);
+    else http_url_host(d->url, name, n);
     g_dirty = 1;
     return open;
 }
@@ -1811,7 +1804,7 @@ static void run(dl_t *d)
     long long t_start = now_ms();
 
     http_url_for_log(d->url, where, sizeof(where));
-    host_of(d->url, host, sizeof(host));
+    http_url_host(d->url, host, sizeof(host));
     log_line("dl %d: starting %s, %d connection(s)%s%s", d->id, where, d->conns, d->auto_conns ? " (auto)" : "",
              d->insecure ? ", certificate not checked" : "");
 
@@ -2438,7 +2431,7 @@ void dl_state_json(jb_t *b)
     for (int i = 0; i < MAX_DL; i++) {
         dl_t *d = &g_dl[i];
         if (!d->used) continue;
-        host_of(d->url, host, sizeof(host));
+        http_url_host(d->url, host, sizeof(host));
         long long eta = d->speed > 1 && d->size > 0 ? (long long)((double)(d->size - d->done) / d->speed) : -1;
         jb_printf(b, "%s{\"id\":%d,\"name\":", first ? "" : ",", d->id);
         jb_str(b, d->name);

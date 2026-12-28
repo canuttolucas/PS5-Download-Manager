@@ -314,9 +314,8 @@ void tb_normalize_web_link(const char *in, char *out, size_t n)
 /* The host of a link, for its name until TorBox gives one */
 static void host_of(const char *link, char *out, size_t n)
 {
-    const char *h = strstr(link, "://");
-    h = h ? h + 3 : link;
-    snprintf(out, n, "%.*s", (int)strcspn(h, "/?#:"), h);
+    http_url_host(link, out, n);
+    out[strcspn(out, ":")] = 0;
 }
 
 /* ---------- talking to TorBox ---------- */

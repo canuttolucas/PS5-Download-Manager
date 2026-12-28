@@ -94,8 +94,11 @@ int http_content_range(const char *value, long long *start, long long *end, long
 /* Resolves a Location header against the URL that sent it. Returns 1 on success. */
 int http_url_resolve(const char *base, const char *location, char *out, size_t n);
 
-/* The URL without its query and fragment, safe to log. */
+/* The URL without its query, fragment, user name and password, safe to log. */
 void http_url_for_log(const char *url, char *out, size_t n);
+
+/* The host and port of a URL, without a user name and password, to show and to log. */
+void http_url_host(const char *url, char *out, size_t n);
 
 /* The file name in a Content-Disposition value (filename* first). Returns 1 if there is one. */
 int http_disposition_name(const char *value, char *out, size_t n);
