@@ -1,0 +1,47 @@
+{
+  "name": "PS5 packages (canuttolucas)",
+  "payloads": [
+    {
+      "id": "ps5-download-manager",
+      "name": "PS5 Download Manager",
+      "filename": "PS5-Download-Manager_v2.3.0.elf",
+      "url": "https://github.com/canuttolucas/PS5-Download-Manager/releases/download/v2.3.0/PS5-Download-Manager.elf",
+      "version": "v2.3.0",
+      "last_update": "2026-12-28",
+      "checksum": "fc81484a51c1b93541b131e292bafbb9d75bf08aeb815be322f92b25ebbdcce1",
+      "description": "Downloads, extracts and installs files on the console, from a web page on port 8130.",
+      "category": "Files & Saves",
+      "author": "jpemendonca, canuttolucas",
+      "source": "https://github.com/canuttolucas/PS5-Download-Manager/releases",
+      "details_url": "https://raw.githubusercontent.com/canuttolucas/PS5-Download-Manager/main/PS5-Download-Manager/README.md"
+    },
+    {
+      "id": "kstuff-ng-14xx",
+      "name": "kstuff-ng (FW 14.00-14.42)",
+      "filename": "kstuff-ng-14xx_v1.06.elf",
+      "url": "https://github.com/EchoStretch/kstuff-ng/releases/download/v1.06/kstuff-14xx.elf",
+      "version": "v1.06",
+      "last_update": "2026-12-26",
+      "checksum": "4774ca67f714d2ea2e26b7cd24f59ea949ecf51ecd3545908e84b903046df002",
+      "description": "Kernel and shell patches for FPKGs and FSELFs. Build for firmware 14.00 to 14.42 only. Never load two kstuff builds in one boot.",
+      "category": "System & Jailbreak",
+      "author": "EchoStretch",
+      "source": "https://github.com/EchoStretch/kstuff-ng/releases",
+      "details_url": "https://raw.githubusercontent.com/canuttolucas/PS5-Download-Manager/main/kstuff/README.md"
+    },
+    {
+      "id": "klogsrv-14xx",
+      "name": "klogsrv (FW 14.xx build)",
+      "filename": "klogsrv-14xx_v0.9.elf",
+      "url": "https://github.com/canuttolucas/PS5-Download-Manager/releases/download/klogsrv-v0.9/klogsrv-ps5.elf",
+      "version": "v0.9",
+      "last_update": "2026-12-28",
+      "checksum": "d678464ea2d6103415ca7193f92a9d3ca79772bc383b6626c379cafe28cd8dba",
+      "description": "Sends the kernel log to clients on port 3232. klogsrv 0.9, unchanged code, built with an SDK that knows firmware 14.xx. For tests, not for the autoload.",
+      "category": "Monitoring & Debugging",
+      "author": "John Törnblom",
+      "source": "https://github.com/canuttolucas/PS5-Download-Manager/releases",
+      "details_url": "https://raw.githubusercontent.com/canuttolucas/PS5-Download-Manager/main/klogsrv/README.md"
+    }
+  ]
+}
