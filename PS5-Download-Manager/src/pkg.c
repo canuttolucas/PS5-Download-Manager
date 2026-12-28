@@ -359,25 +359,43 @@ static int read_title(const char *base, const char *title_id, pkg_info_t *info)
     return ok;
 }
 
-/* 1 when the game is installed on the PS5, with its version when it says. A PKG leaves only an app.pkg in the
- * game's folder, so what the game is comes from the menu's copy. An empty folder is no game. */
+/* 1 when dir holds anything */
+static int holds_files(const char *dir)
+{
+    int found = 0;
+    DIR *d = opendir(dir);
+    struct dirent *e;
+    while (d && !found && (e = readdir(d)) != NULL) found = strcmp(e->d_name, ".") != 0 && strcmp(e->d_name, "..") != 0;
+    if (d) closedir(d);
+    return found;
+}
+
+/* 1 when the game is installed on the PS5, with its version when it says. A game with its own sce_sys goes
+ * first. A PKG leaves only an app.pkg in the game's folder, so what the game is comes from the menu's copy.
+ * An empty folder is no game, whatever the menu still says. */
 static int installed_title(const char *title_id, char *version, size_t n)
 {
     static const char *const files[] = { "app.pkg", "eboot.bin" };
-    char path[96];
+    char dir[64], path[96];
     struct stat st;
+    pkg_info_t info;
     version[0] = 0;
     if (!title_id_ok(title_id)) return 0;
     for (size_t i = 0; i < sizeof(bases) / sizeof(bases[0]); i++) {
-        pkg_info_t info;
-        snprintf(path, sizeof(path), "%s%s", bases[i], title_id);
-        if (stat(path, &st) != 0 || !S_ISDIR(st.st_mode)) continue;
+        snprintf(dir, sizeof(dir), "%s%s", bases[i], title_id);
+        if (!read_game_dir(dir, &info)) continue;
+        snprintf(version, n, "%s", info.version);
+        return 1;
+    }
+    for (size_t i = 0; i < sizeof(bases) / sizeof(bases[0]); i++) {
+        snprintf(dir, sizeof(dir), "%s%s", bases[i], title_id);
+        if (!holds_files(dir)) continue;
         if (read_title(bases[i], title_id, &info)) {
             snprintf(version, n, "%s", info.version);
             return 1;
         }
         for (size_t k = 0; k < sizeof(files) / sizeof(files[0]); k++) {
-            snprintf(path, sizeof(path), "%s%s/%s", bases[i], title_id, files[k]);
+            snprintf(path, sizeof(path), "%s/%s", dir, files[k]);
             if (stat(path, &st) == 0 && S_ISREG(st.st_mode)) return 1;
         }
     }

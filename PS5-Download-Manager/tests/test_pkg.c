@@ -508,12 +508,13 @@ static void test_pkg_check_a_game_installed_from_a_pkg_is_installed(void)
     write_file("ps5dm-appmeta/PPSA00001/param.json", param, strlen(param));
     int whole = check_says(ps5, "\"installed\":true,\"installed_version\":\"01.001.000\"");
     unlink("ps5dm-titles/PPSA00001/app.pkg");
+    int left = check_says(ps5, "\"installed\":false,\"installed_version\":\"\"");
     rmdir("ps5dm-titles/PPSA00001");
     int gone = check_says(ps5, "\"installed\":false");
     check(none && empty, "check: without a folder, or with an empty one, the game is not installed");
     check(bare, "check: a game's app.pkg says it is installed");
     check(whole, "check: its version comes from the menu's copy");
-    check(gone, "check: the menu's copy alone is no installed game");
+    check(left && gone, "check: the menu's copy with an empty folder, or alone, is no installed game");
     if (chdir(cwd) != 0) check(0, "check: back to where the test started");
     unlink(ps5);
 }
