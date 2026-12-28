@@ -2459,12 +2459,13 @@ function renderSaved() {
 
 /* ---------- the diagnostics, to copy (SPECS "Diagnostics"): nothing is sent ---------- */
 const DIAG_LOG_MAX = 200 * 1024;
-/* Links lose what comes after "?" or "#": it often carries a token */
+/* Links lose what comes after "?" or "#", which often carries a token, and a user name and password */
 function noQuery(v) {
   if (typeof v !== "string") return v;
   if (/^magnet:/i.test(v)) return "magnet:";
-  return /^[a-z][a-z0-9+.-]*:\/\//i.test(v) ? v.replace(/[?#].*$/, "") : v;
+  return /^[a-z][a-z0-9+.-]*:\/\//i.test(v) ? noLogin(v.replace(/[?#].*$/, "")) : v;
 }
+function noLogin(v) { return v.replace(/([a-z][a-z0-9+.-]*:\/\/)[^\/\s]*@/gi, "$1"); }
 function scrub(v) {
   if (Array.isArray(v)) return v.map(scrub);
   if (v && typeof v === "object") { const o = {}; Object.keys(v).forEach(function (k) { o[k] = scrub(v[k]); }); return o; }
@@ -2518,11 +2519,16 @@ async function copyText(text) {
 }
 $("log-copy").onclick = async function () {
   const b = this;
-  try {
-    if (!await copyText(await diagText() + "\n\n" + await diagLog())) return;
-    b.textContent = t("copied");
-    setTimeout(function () { b.textContent = t("diag_copy"); }, 2000);
-  } catch (e) { /* the page is offline: the button stays as it was */ }
+  let text = "";
+  try { text = await diagText() + "\n\n" + noLogin(await diagLog()); }
+  catch (e) { modal({ title: t("diag_copy"), text: t("offline"), no: null }); return; }
+  if (!await copyText(text)) {
+    /* A browser may only copy right after a press, and reading the log took a while: a new press, or by hand */
+    const box = el("textarea"); box.value = text; box.readOnly = true; box.rows = 8;
+    if (!await modal({ title: t("diag_copy"), node: box, yes: t("diag_copy"), wide: true }) || !await copyText(text)) return;
+  }
+  b.textContent = t("copied");
+  setTimeout(function () { b.textContent = t("diag_copy"); }, 2000);
 };
 
 /* ---------- modal ---------- */

@@ -139,7 +139,7 @@ The "Saved" tab keeps links to download later, each with a description (maintain
 - Up to 500 links, and 500 characters of description.
 - Download first asks for the folder, starting at the one on the Downloads tab, which stays as it is (maintainer, 20 Dec: a saved link keeps only the link and its description, and the folder is confirmed when it is downloaded). Then it sends the link to the queue, or to TorBox for a magnet link, with the connections picked on the Downloads tab. Closing the window downloads nothing. The link stays in the list, marked downloaded with its date, so it can be downloaded again.
 - Delete asks first. Edit changes the link and the description.
-- The log has the host and path only. The diagnostics count the saved links and hold none of them.
+- The log has the host and path only. The diagnostics count the saved links, and the log that goes with them has those lines.
 
 ### Updates
 
@@ -164,7 +164,9 @@ The tile opens `/start` (`web/start.html`), not the page. Its AppCache manifest 
 
 "Copy diagnostics", in the Log tab, copies what helps to look into a problem, for the user to paste where they want. The payload and the page send it nowhere. The original project's "Send report", which posted the same text to its maintainer's server, was taken out of this fork (its maintainer, 28 Dec): a fork's problems are not theirs to receive.
 
-- The text has the version, build and firmware, the page's language and browser, the downloads (host and path, never the query), the settings (whether a TorBox key is saved, never the key), the file job, the TorBox list and the last finished downloads. The end of the log follows, up to 200 KB, read in `/api/log` pages.
+- The text has the version, build and firmware, the page's language and browser, the downloads (host, name and folder), the settings (whether a TorBox key is saved, never the key, and nothing of the PIN), the file job, the files of the page opened last, the TorBox list and the last 20 finished downloads. The end of the log follows, up to 200 KB, read in `/api/log` pages.
+- No link in it, nor in the log, has its query, user name or password.
+- A browser may copy only right after a press. When it refuses, a window shows the text, to copy with another press or by hand.
 
 ### PKGs
 
@@ -261,7 +263,7 @@ HTTP on port 8130 (`web.c`). Bodies are JSON. `/api/` answers only the page itse
 | `DELETE /api/extractions/<id>` | Drop a record; the files stay |
 | `GET /api/pkg` | `installs` (state `waiting`, `installing`, `done`, `failed`, `unknown`; `error` `space`, `refused`, `installer`, `gone`, `unknown`, with the installer's `code`) and the packages `found` by the last scan |
 | `POST /api/pkg/scan` | Look for packages in the roots |
-| `POST /api/pkg/check` | `{path}`. What the package is (`name`, `title_id`, `kind`, `version`, `size`, `icon`), whether its game is on the PS5 already (`installed`, `installed_version`: its folder in `/user/app` or an extended drive holds `sce_sys`, an `app.pkg` or an `eboot.bin`, or the menu's copy in `appmeta` tells it), and the console's `free` and `margin`, for the page to confirm |
+| `POST /api/pkg/check` | `{path}`. What the package is (`name`, `title_id`, `kind`, `version`, `size`, `icon`), whether its game is on the PS5 already (`installed`, `installed_version`: its folder in `/user/app`, `/system_ex/app` or an extended drive holds `sce_sys`, an `app.pkg` or an `eboot.bin`, or is not empty and the menu's copy in `appmeta` tells what the game is), and the console's `free` and `margin`, for the page to confirm |
 | `GET /api/pkg/icon?path=` | The picture of a package (its `icon0.png` entry), or of a game folder (`sce_sys/icon0.png`), or else of the installed game (`/user/appmeta/<title ID>/icon0.png`). Only in the allowed roots; `404` when there is none. The page adds the size to the address and the browser keeps it a day |
 | `GET /api/pkg/games?dir=` | The folders in `dir` that hold a game or an app: `sce_sys/param.json` or `param.sfo` with a title ID, such as `/data/homebrew/<app>` or a game dump. `games`: `path`, `name`, `title_id`, `version`, `icon` |
 | `POST /api/pkg/install` | `{path, delete_after?}`. Puts a package in line. |

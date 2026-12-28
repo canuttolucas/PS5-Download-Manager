@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Checks that every language of the dashboard's I18N table says the same things as English.
 
-Same keys and the same {placeholders}, and a text for every key the page asks for. A missing key
-would show its name on the page. Run by `make test`. Adapted from BlueBird.
+Same keys and the same {placeholders}, and a text for every key written in a data-t="..." or a
+t("..."), not for the ones chosen or built as the page runs. A missing key would show its name. Run by `make test`. Adapted from BlueBird.
 """
 import re
 import sys
