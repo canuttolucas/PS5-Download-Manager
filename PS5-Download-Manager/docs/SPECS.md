@@ -129,7 +129,7 @@ A web link may carry a password, which is never saved or logged. Known mirror ho
 - What a power call returns proves nothing: `sceSystemServiceRequestReboot` returned 0 and the PS5 stayed on. The PS5 keeps the payload running for a while after it takes the request: 25 s until it went to rest, with the network gone after 16 s (14.23, 27 Dec). A console still running 60 s later is said to have ignored it. Nothing else is tried after it.
 - **PIN**: 4 to 8 digits, asked by the payload for every action and sent in the body, so it is never in the log. Five wrong ones make everyone wait 60 s. The first one can be set from any device on the network. A forgotten one is replaced on the PS5 itself, told by the socket's address. The page keeps it in memory only. It is kept as it is in `settings.json`, like the TorBox key.
 - The PIN covers only these actions. The rest of the API, the file manager included, stays open to the network. `/data/ps5dm` is in the file manager's reach, so whoever is on the network can also get to the PIN and the TorBox key in `settings.json`: the PIN stops a mistake or a curious visitor, not an attacker.
-- Not seen on a PS5 yet: every call above.
+- Seen on the PS5 (14.23, 27 Dec, builds 83 and 84): the readings, a game opened and closed, a second one refused by the page, rest mode twice with a game opened after each, and power off.
 
 ### Saved links
 

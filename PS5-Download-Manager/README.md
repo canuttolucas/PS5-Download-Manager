@@ -2,7 +2,7 @@
 
 A payload for jailbroken PS5 consoles. Paste a link on a web page served by the console, and the PS5 downloads the file straight to the folder you choose, using several connections at once to go faster. It extracts archives and installs PKGs on the console too, and a small file manager on the same page moves, copies, renames and deletes files.
 
-Download: [latest release](https://github.com/jpemendonca/PS5-Download-Manager/releases/latest). Tutorial em português: [imagem passo a passo](docs/images/tutorial-pt.png).
+Download: [latest release](https://github.com/canuttolucas/PS5-Download-Manager/releases/latest) of this fork, which updates itself from here. The original is [jpemendonca/PS5-Download-Manager](https://github.com/jpemendonca/PS5-Download-Manager). Tutorial em português: [imagem passo a passo](docs/images/tutorial-pt.png).
 
 If PS5 Download Manager helps you, you can support it on [Ko-fi](https://ko-fi.com/jpemendonca), or with Pix on [LivePix](https://livepix.gg/jpemendonca) from Brazil. The Support button on the page shows both, with a QR code to scan from the TV. After your second finished download, a small balloon at the top of the page asks for support now and then; close it and it waits a week.
 
@@ -46,6 +46,10 @@ Files:
 
 - Browse, create folders, rename, copy, move and delete on `/data`, USB drives (`/mnt/usb0` to `/mnt/usb7`), `/mnt/ext0` and `/mnt/ext1`.
 - Deleting always asks first, and cannot be undone.
+
+Console:
+
+- A Console tab for the phone or PC: temperatures, power and free space, the open game, and buttons to open or close a game, go to rest mode and turn off. The buttons ask for a PIN, and rest mode and turning off wait until no download or installation is running.
 
 A Help tab answers the common questions: rest mode (don't: the console freezes the download and can crash on waking), playing while it downloads, extracts or installs, and external drives.
 
