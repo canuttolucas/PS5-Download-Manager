@@ -336,40 +336,16 @@ static int read_game_dir(const char *dir, pkg_info_t *info)
 /* Where installed games are: the PS5's own storage and the extended drives */
 #ifdef __PROSPERO__
 static const char *const bases[] = { "/user/app/", "/system_ex/app/", "/mnt/ext0/user/app/", "/mnt/ext1/user/app/" };
+static const char *const metas[] = { "/user/appmeta/%s", "/user/appmeta/external/%s", "/system_data/priv/appmeta/%s" };
 #else
 static const char *const bases[] = { "ps5dm-titles/" };
+static const char *const metas[] = { "ps5dm-appmeta/%s" };
 #endif
 
-/* 1 when the game is installed on the PS5, with its version when it says */
-static int installed_title(const char *title_id, char *version, size_t n)
-{
-    char dir[64], path[96];
-    struct stat st;
-    version[0] = 0;
-    if (!title_id_ok(title_id)) return 0;
-    for (size_t i = 0; i < sizeof(bases) / sizeof(bases[0]); i++) {
-        pkg_info_t info;
-        snprintf(dir, sizeof(dir), "%s%s", bases[i], title_id);
-        snprintf(path, sizeof(path), "%s/eboot.bin", dir);
-        if (read_game_dir(dir, &info)) {
-            snprintf(version, n, "%s", info.version);
-            return 1;
-        }
-        if (stat(path, &st) == 0) return 1;
-    }
-    return 0;
-}
-
-int pkg_title_ok(const char *title_id)
-{
-    return title_id_ok(title_id) && strncmp(title_id, "NPXS", 4) != 0;
-}
-
 /* What the PS5 keeps about an installed game: in its own folder, or in the menu's copy (appmeta) when the
- * game is only a mounted image. Without either the title ID is all there is. */
-static void read_title(const char *base, const char *title_id, pkg_info_t *info)
+ * game came from a PKG or is only a mounted image. 0 without either: the title ID is all there is. */
+static int read_title(const char *base, const char *title_id, pkg_info_t *info)
 {
-    static const char *const metas[] = { "/user/appmeta/%s", "/user/appmeta/external/%s", "/system_data/priv/appmeta/%s" };
     char dir[96], icon[96];
     snprintf(dir, sizeof(dir), "%s%s", base, title_id);
     int ok = read_game_dir(dir, info);
@@ -380,6 +356,37 @@ static void read_title(const char *base, const char *title_id, pkg_info_t *info)
     /* The folder's name is what the PS5 opens it by, whatever the file inside says */
     snprintf(info->title_id, sizeof(info->title_id), "%s", title_id);
     info->icon = title_icon_path(title_id, icon, sizeof(icon));
+    return ok;
+}
+
+/* 1 when the game is installed on the PS5, with its version when it says. A PKG leaves only an app.pkg in the
+ * game's folder, so what the game is comes from the menu's copy. An empty folder is no game. */
+static int installed_title(const char *title_id, char *version, size_t n)
+{
+    static const char *const files[] = { "app.pkg", "eboot.bin" };
+    char path[96];
+    struct stat st;
+    version[0] = 0;
+    if (!title_id_ok(title_id)) return 0;
+    for (size_t i = 0; i < sizeof(bases) / sizeof(bases[0]); i++) {
+        pkg_info_t info;
+        snprintf(path, sizeof(path), "%s%s", bases[i], title_id);
+        if (stat(path, &st) != 0 || !S_ISDIR(st.st_mode)) continue;
+        if (read_title(bases[i], title_id, &info)) {
+            snprintf(version, n, "%s", info.version);
+            return 1;
+        }
+        for (size_t k = 0; k < sizeof(files) / sizeof(files[0]); k++) {
+            snprintf(path, sizeof(path), "%s%s/%s", bases[i], title_id, files[k]);
+            if (stat(path, &st) == 0 && S_ISREG(st.st_mode)) return 1;
+        }
+    }
+    return 0;
+}
+
+int pkg_title_ok(const char *title_id)
+{
+    return title_id_ok(title_id) && strncmp(title_id, "NPXS", 4) != 0;
 }
 
 int pkg_titles(pkg_info_t *out, int max)

@@ -477,6 +477,47 @@ static void test_pkg_icon_from_package_and_game_folder_shown(void)
     unlink(ps4);
 }
 
+/* What pkg_check says of the PS5 package at path, from the folder that holds the installed games */
+static int check_says(const char *path, const char *text)
+{
+    char err[200] = "";
+    jb_t b;
+    jb_init(&b);
+    int ok = pkg_check(path, &b, err, sizeof(err)) && strstr(b.buf, text) != NULL;
+    jb_free(&b);
+    return ok;
+}
+
+static void test_pkg_check_a_game_installed_from_a_pkg_is_installed(void)
+{
+    /* arrange: a PKG leaves an app.pkg in the game's folder, and what the game is in the menu's copy */
+    char ps5[400], cwd[400];
+    const char *param = "{\"titleId\":\"PPSA00001\",\"contentVersion\":\"01.001.000\"}";
+    snprintf(ps5, sizeof(ps5), "%s/again.pkg", g_root);
+    make_ps5(ps5);
+    if (!getcwd(cwd, sizeof(cwd)) || chdir(g_root) != 0) return check(0, "check: the folder of the installed games");
+    mkdir("ps5dm-titles", 0777);
+    mkdir("ps5dm-appmeta", 0777);
+    /* act and assert */
+    int none = check_says(ps5, "\"installed\":false,\"installed_version\":\"\"");
+    mkdir("ps5dm-titles/PPSA00001", 0777);
+    int empty = check_says(ps5, "\"installed\":false");
+    write_file("ps5dm-titles/PPSA00001/app.pkg", "x", 1);
+    int bare = check_says(ps5, "\"installed\":true,\"installed_version\":\"\"");
+    mkdir("ps5dm-appmeta/PPSA00001", 0777);
+    write_file("ps5dm-appmeta/PPSA00001/param.json", param, strlen(param));
+    int whole = check_says(ps5, "\"installed\":true,\"installed_version\":\"01.001.000\"");
+    unlink("ps5dm-titles/PPSA00001/app.pkg");
+    rmdir("ps5dm-titles/PPSA00001");
+    int gone = check_says(ps5, "\"installed\":false");
+    check(none && empty, "check: without a folder, or with an empty one, the game is not installed");
+    check(bare, "check: a game's app.pkg says it is installed");
+    check(whole, "check: its version comes from the menu's copy");
+    check(gone, "check: the menu's copy alone is no installed game");
+    if (chdir(cwd) != 0) check(0, "check: back to where the test started");
+    unlink(ps5);
+}
+
 int main(void)
 {
     char tmpl[] = "/tmp/ps5dm-pkg-XXXXXX", cmd[300];
@@ -493,6 +534,7 @@ int main(void)
     test_pkg_install_bigger_than_free_space_refused();
     test_pkg_check_tells_size_and_free_space();
     test_pkg_icon_from_package_and_game_folder_shown();
+    test_pkg_check_a_game_installed_from_a_pkg_is_installed();
     test_exhistory_follows_the_files();
     snprintf(cmd, sizeof(cmd), "rm -rf '%s'", g_root);
     int r = system(cmd);
