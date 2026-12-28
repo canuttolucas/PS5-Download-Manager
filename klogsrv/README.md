@@ -11,7 +11,7 @@ Sends the PS5's kernel log over the network, on port 3232. With `capture.py` run
 | SHA-256 | `d678464ea2d6103415ca7193f92a9d3ca79772bc383b6626c379cafe28cd8dba` |
 | Firmware | Up to 14.42, 14.23 included |
 | Licence | GPL-3.0 or later (`LICENSE`) |
-| Tested on our PS5 (14.23) | Starts from Payload Manager and sends the log to `capture.py` (27 Dec 2026). Not tested yet: what it catches of a crash, and rest mode |
+| Tested on our PS5 (14.23) | Starts from Payload Manager, sends the log to `capture.py`, and goes on after rest mode, twice (27 Dec 2026). Not tested yet: what it catches of a crash |
 
 The official 0.9 build is from August 2026, before the SDK knew any 14.xx firmware, and a payload built with such an SDK exits before it starts. That is the only reason for a build of our own: the code is the same.
 

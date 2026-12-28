@@ -21,10 +21,10 @@ Check the file with `sha256sum -c kstuff-14xx.elf.sha256` in this folder.
 
 | Version | Normal use | Game after rest mode |
 |---|---|---|
-| kstuff-ng 1.06 (EchoStretch) | FPKG patches installed, a game opened, no drop in almost 30 minutes | The game opened. The console was slow to start up after the rest |
+| kstuff-ng 1.06 (EchoStretch) | FPKG patches installed, a game opened, no drop in almost 30 minutes | The game opened, three times out of three. The picture takes about a minute to come: the console waits about 50 s for kstuff to put its patches back |
 | ElKerninoStuff 0.1.6 (Fenix46) | FPKG patches installed, a game opened, no drop in over 80 minutes | Froze within a minute of waking, as in [issue 43](https://github.com/Fenix46/kstuff-ng-14.xx/issues/43) |
 
-Each version went through rest mode once.
+ElKerninoStuff went through rest mode once. Leave the power on while the screen is black after a rest: the console still answers on the network.
 
 ## On the console
 
