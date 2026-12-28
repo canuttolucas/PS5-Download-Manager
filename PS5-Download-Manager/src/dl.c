@@ -450,7 +450,8 @@ static void load_queue(void)
         if (d->state != ST_DONE && d->name[0]) load_part(d);
         d->fd = -1;
         d->used = 1;
-        if (d->state == ST_DONE) record(d, 1);  /* finished before there was a history */
+        /* Finished before there was a history. With one, a record that is not there was dropped by the user. */
+        if (d->state == ST_DONE && history_is_new()) record(d, 1);
         if (d->id >= g_next_id) g_next_id = d->id + 1;
         n++;
     }

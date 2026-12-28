@@ -2,6 +2,7 @@
 #include "fs.h"
 #include "log.h"
 
+#include <errno.h>
 #include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -27,6 +28,7 @@ static pthread_mutex_t g_lock = PTHREAD_MUTEX_INITIALIZER;
 static hist_t g_hist[MAX_HIST];  /* oldest first */
 static int g_n;
 static char g_file[FS_PATH_MAX + 32];
+static int g_new;               /* no history.json when it was loaded */
 
 static int inside(const char *path, const char *dir)
 {
@@ -72,6 +74,7 @@ void history_init(const char *state_dir)
     g_n = 0;
     snprintf(g_file, sizeof(g_file), "%s/history.json", state_dir);
     FILE *f = fopen(g_file, "rb");
+    g_new = !f && errno == ENOENT;
     char *s = f ? calloc(1, FILE_MAX) : NULL;
     if (s && fread(s, 1, FILE_MAX - 1, f) > 0) {
         const char *p = json_get(s, "history"), *item;
@@ -93,6 +96,11 @@ void history_init(const char *state_dir)
     if (f) fclose(f);
     log_line("history: %d record(s)", g_n);
     pthread_mutex_unlock(&g_lock);
+}
+
+int history_is_new(void)
+{
+    return g_new;
 }
 
 void history_add(int id, const char *name, const char *path, long long size, int done)

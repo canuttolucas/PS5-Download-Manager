@@ -559,6 +559,20 @@ static void test_history_move_delete_cancel_follow_the_file(void)
     check(!strcmp(state, "missing"), "history: a file removed by something else is missing");
     check(history_done_count() == finished + 1, "history: a finished download is counted, whatever became of its file");
     check(history_remove(id3) && !history_remove(id3), "history: a record is dropped once");
+    dl_stop();
+    history_init(g_state);
+    dl_init(g_state);
+    hist_state(id3, state, path);
+    check(!state[0], "history: a dropped record stays dropped after a restart");
+    hist_state(id2, state, path);
+    check(!strcmp(state, "cancelled"), "history: the other records are still there after a restart");
+    dl_stop();
+    snprintf(path, sizeof(path), "%s/history.json", g_state);
+    unlink(path);
+    history_init(g_state);
+    dl_init(g_state);
+    hist_state(id3, state, path);
+    check(!strcmp(state, "missing"), "history: a queue from before there was a history fills it");
 }
 
 static void test_dl_page_link_refused_keeps_part(void)

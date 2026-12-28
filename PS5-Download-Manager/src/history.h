@@ -6,6 +6,9 @@
 /* Loads state_dir/history.json. */
 void history_init(const char *state_dir);
 
+/* 1 when history_init() found no history.json. */
+int history_is_new(void);
+
 /* Records a finished (done = 1) or cancelled download. A known id is ignored. */
 void history_add(int id, const char *name, const char *path, long long size, int done);
 
