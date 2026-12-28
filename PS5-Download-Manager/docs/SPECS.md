@@ -89,6 +89,13 @@ What the step 0 spike found on the console (13.60, 1 Dec):
 
 Only the site the user pasted is asked. Google sends its files from another of its own hosts. When nothing is found, the download goes on with the pasted link, and the page check explains what is wrong. Buzzheavier is left out: it refuses the payload (2 Dec).
 
+### Expired links
+
+A signed link says until when it works: `X-Amz-Date` and `X-Amz-Expires`, the same with `X-Goog-`, or `Expires`. Only the site can sign a new one, so the payload never changes a link.
+
+- When the server refuses such a link (HTTP 400, 401, 403 or 410) after that time, `/api/state` gives the time in `expired`, and the page says so. Both are needed, as the console's clock can be wrong.
+- A link found on an open page keeps that page (`has_page`, saved in `queue.json` until the file is complete, never sent to our page nor logged). "Get a new link on the page" opens it again, and the new link goes on with the same part file. Any other link is replaced by hand with "New link".
+
 ### Link of an open page
 
 A link the user just gave (new download, new link, try again) that turns out to be a page is opened at once, with no question and no error (`catch.c`, maintainer, 3 Dec). While another download runs, `dl.c` looks at the new link right away instead of when its turn comes. If nothing was found, the download is left failed, with "Open the page on the PS5" to go again. A link that stops working in the middle of a download, or after a restart, opens nothing by itself.

@@ -93,6 +93,19 @@ static void test_http_url_with_a_password_never_shows_it(void)
     check(!strcmp(none, "h.example"), "an @ in the query is no user name");
 }
 
+static void test_http_url_expiry_reads_signed_links(void)
+{
+    check(http_url_expiry("https://h.example/f?name=a%20b&X-Amz-Date=20261219T134556Z&X-Amz-Expires=172800&X-Amz-Signature=0") ==
+              1797860756LL, "S3: signed at plus how long it lasts");
+    check(http_url_expiry("https://h.example/f?X-Goog-Date=20240229T000000Z&X-Goog-Expires=60") == 1709164860LL, "Google, on 29 February");
+    check(http_url_expiry("https://h.example/f?Expires=1700000000&Signature=x") == 1700000000LL, "Expires alone");
+    check(!http_url_expiry("https://h.example/f?Expires=3600") && !http_url_expiry("https://h.example/f?NoExpires=1700000000") &&
+              !http_url_expiry("https://h.example/f") && !http_url_expiry("https://h.example/f#?Expires=1700000000"), "nothing said");
+    check(!http_url_expiry("https://h.example/f?X-Amz-Date=20261319T134556Z&X-Amz-Expires=60") &&
+              !http_url_expiry("https://h.example/f?X-Amz-Date=&X-Amz-Expires=60") &&
+              !http_url_expiry("https://h.example/f?X-Amz-Date=20261219T134556Z"), "a broken date, or no duration");
+}
+
 static void test_http_disposition_name_forms_return_name(void)
 {
     /* arrange */
@@ -161,6 +174,7 @@ int main(void)
     test_http_same_site_only_same_host_and_not_weaker();
     test_http_url_for_log_with_query_cuts_it();
     test_http_url_with_a_password_never_shows_it();
+    test_http_url_expiry_reads_signed_links();
     test_http_disposition_name_forms_return_name();
     test_http_url_name_encoded_path_decodes();
     test_http_looks_like_page_html_only();

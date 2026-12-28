@@ -146,6 +146,45 @@ static int hexval(char c)
     return -1;
 }
 
+/* The value of a query parameter, not decoded, or NULL */
+static const char *query_value(const char *url, const char *name)
+{
+    size_t n = strlen(name);
+    const char *p = strchr(url, '?'), *hash = strchr(url, '#');
+    while (p && (!hash || p < hash)) {
+        p++;
+        if (strncasecmp(p, name, n) == 0 && p[n] == '=') return p + n + 1;
+        p = strchr(p, '&');
+    }
+    return NULL;
+}
+
+/* "20261219T134556Z" in Unix time, or 0 */
+static long long basic_date(const char *s)
+{
+    int y, mo, d, h, mi, se, used = 0;
+    if (sscanf(s, "%4d%2d%2dT%2d%2d%2dZ%n", &y, &mo, &d, &h, &mi, &se, &used) != 6 || used != 16) return 0;
+    if (y < 1970 || mo < 1 || mo > 12 || d < 1 || d > 31 || h < 0 || h > 23 || mi < 0 || mi > 59 || se < 0 || se > 60) return 0;
+    /* Days since 1970, with the year starting in March */
+    y -= mo <= 2;
+    long long days = y * 365LL + y / 4 - y / 100 + y / 400 + (153 * (mo + (mo > 2 ? -3 : 9)) + 2) / 5 + d - 1 - 719468;
+    return days * 86400 + h * 3600 + mi * 60 + se;
+}
+
+long long http_url_expiry(const char *url)
+{
+    static const char *const kinds[][2] = { { "X-Amz-Date", "X-Amz-Expires" }, { "X-Goog-Date", "X-Goog-Expires" } };
+    const char *v;
+    for (size_t i = 0; i < sizeof(kinds) / sizeof(kinds[0]); i++) {
+        const char *date = query_value(url, kinds[i][0]), *secs = query_value(url, kinds[i][1]);
+        long long from = date ? basic_date(date) : 0, lasts = secs ? strtoll(secs, NULL, 10) : 0;
+        if (from > 0 && lasts > 0 && lasts <= 366 * 86400LL) return from + lasts;
+    }
+    v = query_value(url, "Expires");
+    long long at = v ? strtoll(v, NULL, 10) : 0;
+    return at >= 1000000000 && at <= 99999999999LL ? at : 0;
+}
+
 /* Percent-decodes in[0..len) into out */
 static void pct_decode(const char *in, size_t len, char *out, size_t n)
 {

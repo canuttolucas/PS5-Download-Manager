@@ -100,6 +100,10 @@ void http_url_for_log(const char *url, char *out, size_t n);
 /* The host and port of a URL, without a user name and password, to show and to log. */
 void http_url_host(const char *url, char *out, size_t n);
 
+/* When a signed link stops working, in Unix time, as its query says: X-Amz-Date and X-Amz-Expires (S3 and the
+ * like), the same with X-Goog-, or Expires alone. 0 when it says nothing. */
+long long http_url_expiry(const char *url);
+
 /* The file name in a Content-Disposition value (filename* first). Returns 1 if there is one. */
 int http_disposition_name(const char *value, char *out, size_t n);
 

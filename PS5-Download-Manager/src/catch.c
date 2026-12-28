@@ -590,6 +590,7 @@ static int take_file(const file_t *f, char *err, size_t errn)
     pthread_mutex_unlock(&g_lock);
     referer_for(page, f->url, &opts);
     int ok = dl_set_url(id, f->url, &opts, 0, err, errn);
+    if (ok) dl_set_page(id, page);
     if (ok) notify_ps5(ui_text(UI_CATCH_ADDED), f->name[0] ? f->name : f->host);
     return ok;
 }

@@ -241,7 +241,8 @@ static int start_server(void)
 typedef struct {
     char state[16], name[256], error[192];
     long long done, size;
-    int conns, auto_conns, accepted, refused, active, found, page;
+    int conns, auto_conns, accepted, refused, active, found, page, has_page;
+    long long expired;
 } view_t;
 
 static view_t view(int id)
@@ -263,6 +264,8 @@ static view_t view(int id)
         v.done = json_num(item, "done", 0);
         v.size = json_num(item, "size", 0);
         v.page = json_bool(item, "page_error", 0);
+        v.has_page = json_bool(item, "has_page", 0);
+        v.expired = json_num(item, "expired", 0);
         v.conns = (int)json_num(item, "conns", 0);
         v.auto_conns = json_bool(item, "auto_conns", 0);
         v.accepted = (int)json_num(item, "accepted", 0);
@@ -650,6 +653,43 @@ static int queue_has(const char *text)
     int found = n > 0 && strstr(buf, text) != NULL;
     free(buf);
     return found;
+}
+
+static void test_dl_expired_link_is_told_and_renewed(void)
+{
+    /* arrange: a download under way, then its link is one that expired */
+    char url[256], got[HTTP_URL_MAX], err[192];
+    int insecure;
+    server(1, 0, 0, 4000);
+    int id = add("/files/game.bin", 4);
+    wait_for(id, FILE_SIZE / 3);
+    dl_pause(id);
+    wait_state(id, "paused");
+    long long had = view(id).done;
+    snprintf(url, sizeof(url), "http://127.0.0.1:%d/needs?X-Amz-Date=20240101T000000Z&X-Amz-Expires=60", g_port);
+    dl_set_url(id, url, NULL, 0, err, sizeof(err));
+    dl_set_page(id, "https://site.example/file?id=7");
+    /* act + assert */
+    view_t v = wait_for(id, 0);
+    check(!strcmp(v.state, "failed") && v.expired == 1704067260LL && v.has_page && v.done == had, "expired: told, with what was done kept");
+    check(dl_get_url(id, got, sizeof(got), &insecure) && !strcmp(got, "https://site.example/file?id=7"), "expired: its page is what opens again");
+    dl_stop();
+    check(queue_has("site.example/file?id=7"), "expired: the page is remembered on disk");
+    dl_init(g_state);
+    v = view(id);
+    check(v.expired && v.has_page, "expired: and read back after a restart");
+    snprintf(url, sizeof(url), "http://127.0.0.1:%d/needs?Expires=99999999999", g_port);
+    dl_set_url(id, url, NULL, 0, err, sizeof(err));
+    v = wait_for(id, 0);
+    check(!strcmp(v.state, "failed") && !v.expired && !v.has_page, "expired: not a link refused before its time, nor the page of another link");
+    server(1, 0, 0, 0);
+    snprintf(url, sizeof(url), "http://127.0.0.1:%d/files/game.bin?Expires=1700000000", g_port);
+    dl_set_url(id, url, NULL, 0, err, sizeof(err));
+    v = wait_for(id, 0);
+    check(!strcmp(v.state, "done") && !v.expired && file_matches("game.bin", 0) && S.sent < FILE_SIZE - had / 2,
+          "expired: a new link goes on from there, and one the server still takes is not expired");
+    dl_remove(id);
+    remove_file("game.bin");
 }
 
 static void test_dl_power_off_while_running_resumes_same_name(void)
@@ -1155,6 +1195,7 @@ int main(void)
     test_history_move_delete_cancel_follow_the_file();
     test_dl_page_link_refused_keeps_part();
     test_dl_page_link_just_given_is_opened_once();
+    test_dl_expired_link_is_told_and_renewed();
     test_dl_power_off_while_running_resumes_same_name();
     test_dl_speed_limit_holds_and_comes_off();
     test_dl_headers_go_to_own_host_only();

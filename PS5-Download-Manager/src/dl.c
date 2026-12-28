@@ -118,6 +118,7 @@ struct dl {
     char final_url[HTTP_URL_MAX];
     char dir[FS_PATH_MAX];
     char name[256];
+    char page[HTTP_URL_MAX];    /* the page url was found on, "" for none; forgotten when the file is complete */
     http_opts_t opts;           /* never logged nor shown; forgotten when the file is complete */
     int conns, auto_conns, insecure;
     int auto_cap, target_conns;
@@ -331,6 +332,10 @@ static void save_queue_locked(void)
             jb_printf(&b, ",\"%s\":", k_opt[k].key);
             jb_str(&b, opt_of(d, k));
         }
+        if (d->page[0]) {
+            jb_printf(&b, ",\"page\":");
+            jb_str(&b, d->page);
+        }
         jb_printf(&b, ",\"cert_error\":%d,\"page_error\":%d}", d->cert_error, d->page_error);
         first = 0;
     }
@@ -436,6 +441,7 @@ static void load_queue(void)
         json_str(item, "error", d->error, sizeof(d->error));
         d->cert_error = json_bool(item, "cert_error", 0);
         d->page_error = json_bool(item, "page_error", 0);
+        json_str(item, "page", d->page, sizeof(d->page));
         for (int k = 0; k < 4; k++) json_str(item, k_opt[k].key, opt_of(d, k), k_opt[k].size);
         json_str(item, "state", st, sizeof(st));
         d->state = ST_QUEUED;
@@ -2098,6 +2104,7 @@ static void run(dl_t *d)
         d->state = ST_DONE;
         record(d, 1);
         memset(&d->opts, 0, sizeof(d->opts));
+        d->page[0] = 0;
         d->speed = 0;
         d->error[0] = 0;
         g_dirty = 1;
@@ -2348,6 +2355,7 @@ int dl_set_url(int id, const char *url, const http_opts_t *opts, int open, char 
         if (opts) d->opts = *opts;
         else if (!http_same_site(d->url, url)) memset(&d->opts, 0, sizeof(d->opts));
         snprintf(d->url, sizeof(d->url), "%s", url);
+        d->page[0] = 0;
         d->state = ST_QUEUED;
         d->open = open;
         d->looked = 0;
@@ -2365,6 +2373,17 @@ int dl_set_url(int id, const char *url, const http_opts_t *opts, int open, char 
     return 1;
 }
 
+void dl_set_page(int id, const char *page)
+{
+    pthread_mutex_lock(&g_lock);
+    dl_t *d = find(id);
+    if (d && d->state != ST_DONE) {
+        snprintf(d->page, sizeof(d->page), "%s", page);
+        g_dirty = 1;
+    }
+    pthread_mutex_unlock(&g_lock);
+}
+
 void dl_set_page_opener(int (*open)(int id))
 {
     g_open_page = open;
@@ -2376,7 +2395,7 @@ int dl_get_url(int id, char *url, size_t n, int *insecure)
     dl_t *d = find(id);
     int ok = d && (d->state == ST_FAILED || d->state == ST_PAUSED);
     if (ok) {
-        snprintf(url, n, "%s", d->url);
+        snprintf(url, n, "%s", d->page[0] ? d->page : d->url);
         *insecure = d->insecure;
     }
     pthread_mutex_unlock(&g_lock);
@@ -2422,6 +2441,16 @@ int dl_remove(int id)
     return 1;
 }
 
+/* When the link of a failed download expired, or 0. The console's clock can be wrong, so the server must have
+ * refused the link too. */
+static long long expired_at(const dl_t *d)
+{
+    const char *e = d->state == ST_FAILED ? strstr(d->error, " answered HTTP ") : NULL;
+    int code = e ? atoi(e + 15) : 0;
+    long long at = code == 400 || code == 401 || code == 403 || code == 410 ? http_url_expiry(d->url) : 0;
+    return at > 0 && at <= (long long)time(NULL) ? at : 0;
+}
+
 void dl_state_json(jb_t *b)
 {
     char host[256];
@@ -2447,7 +2476,7 @@ void dl_state_json(jb_t *b)
                   d->state == ST_RUNNING ? d->active : 0, d->accepted, d->refused, d->ranges ? "true" : "false",
                   d->insecure ? "true" : "false", d->cert_error ? "true" : "false", d->state == ST_FAILED && d->page_error ? "true" : "false");
         jb_str(b, d->state == ST_FAILED ? d->error : "");
-        jb_printf(b, "}");
+        jb_printf(b, ",\"expired\":%lld,\"has_page\":%s}", expired_at(d), d->page[0] ? "true" : "false");
         first = 0;
     }
     jb_printf(b, "]");
