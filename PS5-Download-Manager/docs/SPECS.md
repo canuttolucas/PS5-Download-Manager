@@ -139,7 +139,7 @@ The "Saved" tab keeps links to download later, each with a description (maintain
 - Up to 500 links, and 500 characters of description.
 - Download first asks for the folder, starting at the one on the Downloads tab, which stays as it is (maintainer, 20 Dec: a saved link keeps only the link and its description, and the folder is confirmed when it is downloaded). Then it sends the link to the queue, or to TorBox for a magnet link, with the connections picked on the Downloads tab. Closing the window downloads nothing. The link stays in the list, marked downloaded with its date, so it can be downloaded again.
 - Delete asks first. Edit changes the link and the description.
-- The log has the host and path only. A report counts the saved links and sends none of them.
+- The log has the host and path only. The diagnostics count the saved links and hold none of them.
 
 ### Updates
 
@@ -160,14 +160,11 @@ What the PC cannot check: that the loader has elfldr on 9021, and that the hand-
 
 The tile opens `/start` (`web/start.html`), not the page. Its AppCache manifest (`/ps5dm.appcache`, changed with the page) lets the console's browser keep it, so the tile shows something when the payload is not running: the start page asks `/ping` (XHR) and `/ping.gif` (an image), opens the page on the first answer, or says how to start PS5 Download Manager and asks again every 4 s. The browser only has the copy after the tile was opened once with the payload running. Taken from BlueBird, which got it from HearBridge. A tile installed with the old link `/` is removed and installed again to take the new one, as `launcher.c` does whenever `param.json` changes. The removal deletes the tile's folder, so it comes before the files are written: in b33 it came after, and the tile showed only on the next start.
 
-### Reports
+### Diagnostics
 
-"Send report" (in the page's footer) sends what the maintainer needs to look into a problem to OmniPad's diagnostics API (`omnipad-diagnostics` on Cloudflare Workers, its `CONTRACT.md`), with `"app": "ps5dm"` (maintainer, 10 Dec). People still wrote about a bug fixed in 1.1.0, and nothing said which version they ran.
+"Copy diagnostics", in the Log tab, copies what helps to look into a problem, for the user to paste where they want. The payload and the page send it nowhere. The original project's "Send report", which posted the same text to its maintainer's server, was taken out of this fork (its maintainer, 28 Dec): a fork's problems are not theirs to receive.
 
-- The page sends it directly from the browser with `fetch`, to `https://omnipad-diagnostics.omnipad-diagnostics.workers.dev/v1/reports`. The payload sends nothing.
-- The button opens a dialog that says what goes, with an optional message. Nothing leaves until the user presses Send in it.
-- A report holds the end of the log (up to 200 KB, read in `/api/log` pages), a diagnostics text the page builds, the version, build, firmware and the message. The text has the downloads (host and path, never the query), the file job, the TorBox list, the settings (whether a TorBox key is saved, never the key), the last finished downloads and the browser's user agent.
-- A body too big is sent again with half the log. The answer's 4-character code is shown to copy. 429 and 503 say to try later; when the request fails, the page says to send it from a phone on the same network, or to copy the diagnostics into an issue.
+- The text has the version, build and firmware, the page's language and browser, the downloads (host and path, never the query), the settings (whether a TorBox key is saved, never the key), the file job, the TorBox list and the last finished downloads. The end of the log follows, up to 200 KB, read in `/api/log` pages.
 
 ### PKGs
 

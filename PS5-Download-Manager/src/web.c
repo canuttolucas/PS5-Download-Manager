@@ -226,7 +226,7 @@ static void send_log(int fd, const char *query)
     long from = size > LOG_TAIL ? size - LOG_TAIL : 0;
     if (query_get(query, "since", since_s, sizeof(since_s))) {
         long since = atol(since_s);
-        /* An older offset reads on from there, so the report can take more than the last 32 KB */
+        /* An older offset reads on from there, so the page's diagnostics can take more than the last 32 KB */
         if (since >= 0 && since <= size) from = since;
     }
     size_t got = 0;
