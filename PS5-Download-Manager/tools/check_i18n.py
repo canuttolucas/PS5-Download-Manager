@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Checks that every language of the dashboard's I18N table says the same things as English.
 
-Same keys and the same {placeholders}. A missing key would show its name on the page. Run by
-`make test`. Adapted from BlueBird.
+Same keys and the same {placeholders}, and a text for every key the page asks for. A missing key
+would show its name on the page. Run by `make test`. Adapted from BlueBird.
 """
 import re
 import sys
@@ -85,9 +85,11 @@ def shape(value):
 
 
 def check(page):
-    table = languages(page.read_text(encoding="utf-8"))
+    text = page.read_text(encoding="utf-8")
+    table = languages(text)
     english = table["en"]
-    problems = []
+    asked = set(re.findall(r'data-t="(\w+)"', text)) | set(re.findall(r'\bt\("(\w+)"[,)]', text))
+    problems = [f"{key} is asked for by the page and has no text" for key in sorted(asked - english.keys())]
     for name, lang in table.items():
         for key in english.keys() - lang.keys():
             problems.append(f"{name}: {key} is missing")
