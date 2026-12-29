@@ -32,7 +32,7 @@ Archives:
 
 - Extracts zip, rar, 7z, tar, tar.gz and tar.xz on the console, also with a password or split in parts.
 - Extracts into a new subfolder or straight into the folder you pick. It checks first that everything fits and never replaces a file.
-- An Extractions section on the Downloads tab: the extraction running now, with its speed, and the history of extractions, with the PKGs that came out of each archive.
+- On the Downloads tab: the extraction running now, with its speed, and the history of extractions, with the PKGs that came out of each archive.
 - Solid archives in the old RAR4 format are not supported.
 
 PKGs:
@@ -40,7 +40,7 @@ PKGs:
 - Installs PKGs from the Files tab, the histories, or the Install PKG tab, which finds the ones on the console and the drives. Before installing, it shows the packages by game, with the game's picture, each package's type and the order they install in, warns when an update or DLC has no base game on the console or in the list, and shows how much space the console will have left; a package that does not fit is not installed. The PKG can be deleted there once the game is installed.
 - A queue that puts the game first, then its update, then its DLC. It shows the progress, and the reason when the PS5 refuses one.
 - Shows the game's picture on the packages, and on game and app folders in the Files tab (such as `/data/homebrew`).
-- Says "installed" only when the PS5 says so. You can optionally enable a 3-second auto-install countdown after a PKG download finishes, and the PKG file is only deleted when you confirm it or enable the optional "Auto-delete PKG after installation" setting in quick settings or the install prompt.
+- Says "installed" only when the PS5 says so. You can set it to install a PKG by itself when its download ends: the PS5 does it, even with the page closed, and with the page open you have 10 seconds to say no. The PKG file is only deleted when you confirm it, or when you turn that on in the settings or in the install prompt.
 
 Files:
 
@@ -63,7 +63,7 @@ The page and notifications are in English, Portuguese, Spanish, French, German, 
 
 To find that link, the payload reads the memory of the PS5's browser. It does so only after you give it a link that opens a page, only for those 2 minutes, changes nothing there and keeps nothing but the link. It asks the hosts of the likely links whether they are the file.
 
-- Magnet links and supported hoster links, if you have a [TorBox](https://torbox.app) account. Open the TorBox box under the link box and link your account with a `tor.box/link` device code or save your API key once, then paste magnet links like any other link. TorBox downloads the file on its servers, waits until the cached link is ready, and the PS5 then downloads the files from TorBox with the connections you picked. With several files, the page asks which ones you want. Other links can go through TorBox by ticking "Use TorBox" (or enabling default TorBox routing), with an optional password field for protected links and a direct-download fallback for unsupported hosters. The key stays on the console and is sent only to TorBox.
+- Magnet links and supported hoster links, if you have a [TorBox](https://torbox.app) account. Open Options under the link box and link your account with a `tor.box/link` device code or save your API key once, then paste magnet links like any other link. TorBox downloads the file on its servers, waits until the cached link is ready, and the PS5 then downloads the files from TorBox with the connections you picked. With several files, the page asks which ones you want. Other links can go through TorBox by ticking "Use TorBox" (or enabling default TorBox routing), with an optional password field for protected links and a direct-download fallback for unsupported hosters. The key stays on the console and is sent only to TorBox.
 
 Torrent files, torrents without TorBox, and Mega do not work.
 
