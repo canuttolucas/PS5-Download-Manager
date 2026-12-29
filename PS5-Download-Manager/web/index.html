@@ -3153,7 +3153,29 @@ function renderTorbox() {
   redraw($("tb-list"), list);
 }
 
+/* "Remove from the list": the row leaves at once, and an answer of the server from before does not bring it back. A second
+ * tap in the same place would fall on the row that came up there, so it does not count. */
+const FORGET_AGAIN_MS = 400;
+let forgotten = {}, forgotAt = 0;
+function notForgotten(base, items) { return items.filter(function (x) { return !forgotten[base + x.id]; }); }
+function forgetRow(base, id, reload) {
+  const key = base + id;
+  if (Date.now() - forgotAt < FORGET_AGAIN_MS || forgotten[key]) return;
+  forgotAt = Date.now();
+  forgotten[key] = true;
+  reload();
+  act(async function () {
+    try { await api("DELETE", key); }
+    catch (e) {
+      if (e.message === "no such record") return;   /* another page removed it first */
+      delete forgotten[key];
+      throw e;
+    }
+  });
+}
+
 /* ---------- history ---------- */
+const HISTORY_API = "/api/history/", EX_API = "/api/extractions/";
 let historyData = [], historyShown = "", knownDoneIds = null, historyAt = 0;
 const PAGE_SLEPT_MS = 180000, COUNTDOWN_FROZE_MS = 600000;
 async function loadHistory() {
@@ -3176,10 +3198,14 @@ async function loadHistory() {
       knownDoneIds[h.id] = true;
     });
   }
-  const now = JSON.stringify(historyData);
-  if (now !== historyShown) { historyShown = now; renderHistory(); }
+  showHistory();
   if (autoInst) { offerPkg(); return; }
   if (freshPkg && !modalDone && !(state && state.pkg_active)) askInstall(freshPkg);
+}
+function showHistory() {
+  historyData = notForgotten(HISTORY_API, historyData);
+  const now = JSON.stringify(historyData);
+  if (now !== historyShown) { historyShown = now; renderHistory(); }
 }
 function autoInstallOn() { return !!(state && state.settings && state.settings.pkg_auto_install); }
 function askInstall(h, item) {
@@ -3260,7 +3286,7 @@ function renderHistory() {
         if (ok) startJob("/api/fs/delete", { paths: [h.path] });
       }, "danger"));
     }
-    a.appendChild(actionBtn(t("forget"), function () { act(function () { return api("DELETE", "/api/history/" + h.id); }); }));
+    a.appendChild(actionBtn(t("forget"), function () { forgetRow(HISTORY_API, h.id, showHistory); }));
     box.appendChild(a);
     list.appendChild(box);
   });
@@ -3271,6 +3297,10 @@ function renderHistory() {
 let exData = [], exShown = "";
 async function loadExtractions() {
   try { exData = (await api("GET", "/api/extractions")).extractions; } catch (e) { return; }
+  showExtractions();
+}
+function showExtractions() {
+  exData = notForgotten(EX_API, exData);
   const now = JSON.stringify(exData);
   if (now !== exShown) { exShown = now; renderExtractions(); }
 }
@@ -3344,7 +3374,7 @@ function renderExtractions() {
       box.appendChild(ul);
     }
     if (x.state === "done") a.appendChild(actionBtn(t("open_folder"), function () { showTab("fs"); openFolder(x.out); }));
-    a.appendChild(actionBtn(t("forget"), function () { act(function () { return api("DELETE", "/api/extractions/" + x.id); }); }));
+    a.appendChild(actionBtn(t("forget"), function () { forgetRow(EX_API, x.id, showExtractions); }));
     box.appendChild(a);
     list.appendChild(box);
   });
