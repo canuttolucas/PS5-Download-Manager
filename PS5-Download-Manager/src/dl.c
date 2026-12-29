@@ -23,6 +23,8 @@
 #include <unistd.h>
 
 #define MAX_DL        64
+#define MAX_RUNS      1                     /* downloads at once */
+#define TURNS         8
 #define MAX_SEG       256                   /* room to split with 64 connections */
 #define MIN_SPLIT     (1024LL * 1024)       /* a split leaves at least this much to each side */
 /* Bytes gathered before each write: writing every small read capped a PS5 downloader near 8 MB/s,
@@ -69,6 +71,18 @@ typedef struct {
 } seg_t;
 
 typedef struct dl dl_t;
+
+/* What a running download needs of its own: a wake-up meant for one writer must not go to another's */
+typedef struct {
+    dl_t *d;
+    pthread_t thread;
+    int busy, joinable;
+    pthread_cond_t space, ready;
+    /* Waiters are grouped by file offset so one USB write need not wake all 64 workers.
+     * Timed waits still handle stops and abandoned gaps. */
+    pthread_cond_t turn[TURNS];
+    char link[HTTP_URL_MAX], final_url[HTTP_URL_MAX];   /* where a probe puts what it finds */
+} run_t;
 
 typedef struct {
     char *buf;
@@ -139,6 +153,7 @@ struct dl {
     long long done;
     long long recv;             /* bytes received, written or not, for the speed */
     /* while it runs */
+    run_t *run;
     int active, accepted, refused;
     double speed, avg;
     volatile int stop;
@@ -152,18 +167,10 @@ struct dl {
 };
 
 static pthread_mutex_t g_lock = PTHREAD_MUTEX_INITIALIZER;
-static pthread_cond_t g_space = PTHREAD_COND_INITIALIZER;
-static pthread_cond_t g_ready = PTHREAD_COND_INITIALIZER;
-/* Group waiters by file offset so one USB write need not wake all 64 workers.
- * Timed waits still handle stops and abandoned gaps. */
-static pthread_cond_t g_turn[] = {
-    PTHREAD_COND_INITIALIZER, PTHREAD_COND_INITIALIZER, PTHREAD_COND_INITIALIZER, PTHREAD_COND_INITIALIZER,
-    PTHREAD_COND_INITIALIZER, PTHREAD_COND_INITIALIZER, PTHREAD_COND_INITIALIZER, PTHREAD_COND_INITIALIZER
-};
 
 static pthread_cond_t *turn_for(const dl_t *d, long long offset)
 {
-    return &g_turn[(offset / d->chunk) % (sizeof(g_turn) / sizeof(g_turn[0]))];
+    return &d->run->turn[(offset / d->chunk) % TURNS];
 }
 static dl_t g_dl[MAX_DL];
 static int g_next_id = 1;
@@ -171,9 +178,7 @@ static char g_state_dir[FS_PATH_MAX];
 static int g_dirty;
 static volatile int g_running;
 static pthread_t g_sched;
-static pthread_t g_runner;
-static int g_runner_busy, g_runner_joinable;
-static dl_t *g_runner_dl;
+static run_t g_run[MAX_RUNS];
 static pthread_t g_look;
 static int g_look_busy, g_look_joinable;
 static int (*g_open_page)(int id);
@@ -960,7 +965,7 @@ static block_t *reserve_block(dl_t *d, worker_t *w)
             ts.tv_sec++;
             ts.tv_nsec -= 1000000000L;
         }
-        pthread_cond_timedwait(&g_space, &g_lock, &ts);
+        pthread_cond_timedwait(&d->run->space, &g_lock, &ts);
     }
     return NULL;
 }
@@ -989,7 +994,7 @@ static void *writer_main(void *arg)
                 q->head_since = now_ms();
             }
             d->idle_since = now_ms();
-            pthread_cond_wait(&g_ready, &g_lock);
+            pthread_cond_wait(&d->run->ready, &g_lock);
             d->idle_ms += now_ms() - d->idle_since;
             d->idle_since = 0;
             continue;
@@ -1026,9 +1031,9 @@ static void *writer_main(void *arg)
         b->superseded = 0;
         q->head_off = d->done;
         q->head_since = 0;
-        pthread_cond_broadcast(&g_space);
+        pthread_cond_broadcast(&d->run->space);
     }
-    pthread_cond_broadcast(&g_space);
+    pthread_cond_broadcast(&d->run->space);
     pthread_mutex_unlock(&g_lock);
     return NULL;
 }
@@ -1039,7 +1044,7 @@ static void close_window(dl_t *d)
     if (!q) return;
     pthread_mutex_lock(&g_lock);
     q->draining = 1;
-    pthread_cond_signal(&g_ready);
+    pthread_cond_signal(&d->run->ready);
     pthread_mutex_unlock(&g_lock);
     pthread_join(q->thread, NULL);
     if (q->hedges_started > 0)
@@ -1110,7 +1115,7 @@ static int grow_window(dl_t *d, int workers)
             q->blocks[q->count].is_hedge = 0;
             q->blocks[q->count].superseded = 0;
             q->count++;
-            pthread_cond_signal(&g_space);
+            pthread_cond_signal(&d->run->space);
             buf = NULL;
         }
         pthread_mutex_unlock(&g_lock);
@@ -1183,7 +1188,7 @@ static void scale_workers(dl_t *d, int target)
     }
     pthread_mutex_lock(&g_lock);
     d->target_conns = target;
-    pthread_cond_broadcast(&g_space);
+    pthread_cond_broadcast(&d->run->space);
     pthread_mutex_unlock(&g_lock);
 
     while (live > target) {
@@ -1207,8 +1212,8 @@ static void scale_workers(dl_t *d, int target)
     }
     if (shrunk) {
         pthread_mutex_lock(&g_lock);
-        pthread_cond_broadcast(&g_space);
-        pthread_cond_signal(&g_ready);
+        pthread_cond_broadcast(&d->run->space);
+        pthread_cond_signal(&d->run->ready);
         pthread_mutex_unlock(&g_lock);
         shrink_window(d, target);
     }
@@ -1253,7 +1258,7 @@ static void *worker_main(void *arg)
         int is_hedge = b ? b->is_hedge : 0;
         long long h_pos = b ? b->off : 0;
         long long h_end = (b && is_hedge) ? (b->off + d->window->hedge_len - 1) : -1;
-        if (si < 0 && d->window) pthread_cond_broadcast(&g_space);
+        if (si < 0 && d->window) pthread_cond_broadcast(&d->run->space);
         pthread_mutex_unlock(&g_lock);
         if (si < 0) break;
         long long queued = 0, t0 = now_ms();
@@ -1280,14 +1285,14 @@ static void *worker_main(void *arg)
                     }
                     int orig = d->seg[si].owner;
                     if (orig >= 0 && orig != w->idx && d->w[orig].conn) http_abort(d->w[orig].conn);
-                    pthread_cond_signal(&g_ready);
+                    pthread_cond_signal(&d->run->ready);
                 } else {
                     b->si = -1;
                     b->off = -1;
                     b->len = 0;
                     b->is_hedge = 0;
                     b->superseded = 0;
-                    pthread_cond_broadcast(&g_space);
+                    pthread_cond_broadcast(&d->run->space);
                 }
             } else if (b->superseded) {
                 /* A hedge already won this exact chunk: keep going without treating it as an error */
@@ -1296,7 +1301,7 @@ static void *worker_main(void *arg)
                 b->len = 0;
                 b->is_hedge = 0;
                 b->superseded = 0;
-                pthread_cond_broadcast(&g_space);
+                pthread_cond_broadcast(&d->run->space);
                 ok = 1;
             } else if (ok && queued > 0) {
                 if (q && elapsed > 0)
@@ -1313,7 +1318,7 @@ static void *worker_main(void *arg)
                     }
                     if (hw >= 0 && hw != w->idx && d->w[hw].conn) http_abort(d->w[hw].conn);
                 }
-                pthread_cond_signal(&g_ready);
+                pthread_cond_signal(&d->run->ready);
             } else {
                 if (d->seg[si].owner == w->idx) d->seg[si].owner = -1;
                 b->si = -1;
@@ -1321,7 +1326,7 @@ static void *worker_main(void *arg)
                 b->len = 0;
                 b->is_hedge = 0;
                 b->superseded = 0;
-                pthread_cond_broadcast(&g_space);
+                pthread_cond_broadcast(&d->run->space);
             }
             pthread_mutex_unlock(&g_lock);
         } else if (ok) release(d, si);
@@ -1500,8 +1505,7 @@ static void *look_main(void *arg)
  * gives the same file. */
 static int refresh_link(dl_t *d)
 {
-    static char link[HTTP_URL_MAX], final_url[HTTP_URL_MAX];
-    char where[300];
+    char *link = d->run->link, *final_url = d->run->final_url, where[300];
     http_info_t info;
     if (d->stop || !probe(d->url, d->insecure, &d->opts, link, final_url, &info) || info.page) return 0;
     long long size = info.status == 206 && info.range_total > 0 ? info.range_total : -1;
@@ -1948,8 +1952,8 @@ static void run(dl_t *d)
                 if (d->w[i].joinable && !__atomic_load_n(&d->w[i].finished, __ATOMIC_ACQUIRE)) alive++;
             pthread_mutex_lock(&g_lock);
             if (d->stop) {
-                pthread_cond_broadcast(&g_space);
-                pthread_cond_signal(&g_ready);
+                pthread_cond_broadcast(&d->run->space);
+                pthread_cond_signal(&d->run->ready);
                 for (int i = 0; i < DL_MAX_CONNS; i++)
                     if (d->w[i].conn) http_abort(d->w[i].conn);
             }
@@ -2097,59 +2101,86 @@ static void run(dl_t *d)
     fail(d, d->werr[0] ? d->werr : "the server stopped sending", 0);
 }
 
-static void *runner_main(void *arg)
+static void *run_main(void *arg)
 {
-    dl_t *d = arg;
-    run(d);
+    run_t *r = arg;
+    run(r->d);
     pthread_mutex_lock(&g_lock);
-    g_runner_busy = 0;
-    g_runner_dl = NULL;
+    r->busy = 0;
+    r->d = NULL;
     pthread_mutex_unlock(&g_lock);
     return NULL;
+}
+
+static run_t *free_run_locked(void)
+{
+    for (int i = 0; i < MAX_RUNS; i++)
+        if (!g_run[i].joinable) return &g_run[i];
+    return NULL;
+}
+
+/* A paused download is still held by its thread for a moment */
+static int held_locked(const dl_t *d)
+{
+    for (int i = 0; i < MAX_RUNS; i++)
+        if (g_run[i].d == d) return 1;
+    return 0;
+}
+
+/* The queued download whose turn it is: the oldest one, whatever entry of the list it is in */
+static dl_t *next_locked(void)
+{
+    dl_t *best = NULL;
+    for (int i = 0; i < MAX_DL; i++) {
+        dl_t *d = &g_dl[i];
+        if (!d->used || d->state != ST_QUEUED || held_locked(d)) continue;
+        if (!best || d->id < best->id) best = d;
+    }
+    return best;
+}
+
+static void start_locked(run_t *r, dl_t *d)
+{
+    d->state = ST_RUNNING;
+    d->stop = STOP_NONE;
+    d->error[0] = 0;
+    d->cert_error = d->page_error = 0;
+    d->speed = d->avg = 0;
+    d->active = 0;
+    d->run = r;
+    r->d = d;
+    r->busy = r->joinable = thread_start(&r->thread, run_main, r, "download");
+    if (!r->busy) {
+        r->d = NULL;
+        d->state = ST_FAILED;
+        snprintf(d->error, sizeof(d->error), "could not start");
+    }
+    g_dirty = 1;
 }
 
 static void *sched_main(void *arg)
 {
     (void)arg;
-    while (g_running) {
+    for (;;) {
         pthread_mutex_lock(&g_lock);
-        if (!g_runner_busy && g_runner_joinable) {
+        if (!g_running) break;
+        for (int i = 0; i < MAX_RUNS; i++) {
+            if (!g_run[i].joinable || g_run[i].busy) continue;
             pthread_mutex_unlock(&g_lock);
-            pthread_join(g_runner, NULL);
+            pthread_join(g_run[i].thread, NULL);
             pthread_mutex_lock(&g_lock);
-            g_runner_joinable = 0;
+            g_run[i].joinable = 0;
         }
-        if (!g_runner_busy && !g_runner_joinable) {
-            for (int i = 0; i < MAX_DL; i++) {
-                dl_t *d = &g_dl[i];
-                if (!d->used || d->state != ST_QUEUED) continue;
-                d->state = ST_RUNNING;
-                d->stop = STOP_NONE;
-                d->error[0] = 0;
-                d->cert_error = d->page_error = 0;
-                d->speed = d->avg = 0;
-                d->active = 0;
-                g_runner_busy = 1;
-                g_runner_dl = d;
-                if (thread_start(&g_runner, runner_main, d, "download")) {
-                    g_runner_joinable = 1;
-                } else {
-                    g_runner_busy = 0;
-                    g_runner_dl = NULL;
-                    d->state = ST_FAILED;
-                    snprintf(d->error, sizeof(d->error), "could not start");
-                }
-                g_dirty = 1;
-                break;
-            }
-        }
+        run_t *r = free_run_locked();
+        dl_t *next = r && g_running ? next_locked() : NULL;
+        if (next) start_locked(r, next);
         if (g_look_joinable && !g_look_busy) {
             pthread_mutex_unlock(&g_lock);
             pthread_join(g_look, NULL);
             pthread_mutex_lock(&g_lock);
             g_look_joinable = 0;
         }
-        for (int i = 0; g_runner_busy && !g_look_joinable && i < MAX_DL; i++) {
+        for (int i = 0; !free_run_locked() && !g_look_joinable && i < MAX_DL; i++) {
             dl_t *d = &g_dl[i];
             if (!d->used || d->state != ST_QUEUED || !d->open || d->looked) continue;
             d->looked = 1;
@@ -2162,6 +2193,7 @@ static void *sched_main(void *arg)
         pthread_mutex_unlock(&g_lock);
         sleep_ms(250);
     }
+    pthread_mutex_unlock(&g_lock);
     return NULL;
 }
 
@@ -2171,6 +2203,13 @@ int dl_init(const char *state_dir)
 {
     snprintf(g_state_dir, sizeof(g_state_dir), "%s", state_dir);
     load_queue();
+    for (int i = 0; i < MAX_RUNS; i++) {
+        run_t *r = &g_run[i];
+        memset(r, 0, sizeof(*r));
+        pthread_cond_init(&r->space, NULL);
+        pthread_cond_init(&r->ready, NULL);
+        for (int k = 0; k < TURNS; k++) pthread_cond_init(&r->turn[k], NULL);
+    }
     g_running = 1;
     if (!thread_start(&g_sched, sched_main, NULL, "downloads")) {
         g_running = 0;
@@ -2182,14 +2221,21 @@ int dl_init(const char *state_dir)
 void dl_stop(void)
 {
     pthread_mutex_lock(&g_lock);
-    if (g_runner_dl) g_runner_dl->stop = STOP_SHUTDOWN;
-    pthread_mutex_unlock(&g_lock);
-    if (!g_running) return;
+    int was = g_running;
     g_running = 0;
+    /* One the user is pausing or cancelling stays so */
+    for (int i = 0; i < MAX_RUNS; i++)
+        if (g_run[i].d && !g_run[i].d->stop) g_run[i].d->stop = STOP_SHUTDOWN;
+    pthread_mutex_unlock(&g_lock);
+    if (!was) return;
     pthread_join(g_sched, NULL);
-    if (g_runner_joinable) {
-        pthread_join(g_runner, NULL);
-        g_runner_joinable = 0;
+    for (int i = 0; i < MAX_RUNS; i++) {
+        run_t *r = &g_run[i];
+        if (r->joinable) pthread_join(r->thread, NULL);
+        r->joinable = 0;
+        pthread_cond_destroy(&r->space);
+        pthread_cond_destroy(&r->ready);
+        for (int k = 0; k < TURNS; k++) pthread_cond_destroy(&r->turn[k]);
     }
     if (g_look_joinable) {
         pthread_join(g_look, NULL);
