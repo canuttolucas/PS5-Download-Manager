@@ -573,6 +573,14 @@ static void test_history_move_delete_cancel_follow_the_file(void)
     dl_init(g_state);
     hist_state(id3, state, path);
     check(!strcmp(state, "missing"), "history: a queue from before there was a history fills it");
+    history_clear();
+    hist_state(id3, state, path);
+    check(!state[0], "history: cleared");
+    dl_stop();
+    history_init(g_state);
+    dl_init(g_state);
+    hist_state(id3, state, path);
+    check(!state[0], "history: a cleared one stays empty after a restart");
 }
 
 static void test_dl_page_link_refused_keeps_part(void)

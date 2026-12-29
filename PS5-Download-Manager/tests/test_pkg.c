@@ -381,6 +381,9 @@ static void test_exhistory_follows_the_files(void)
     exhist_path_changed(moved, NULL);
     check(says(exhist_json, "\"state\":\"deleted\""), "a deletion too");
     check(exhist_remove(1) && !exhist_remove(1) && !says(exhist_json, "\"id\":1,"), "a record can be dropped");
+    exhist_clear();
+    exhist_init(g_root);
+    check(!says(exhist_json, "\"id\""), "all can be dropped, also after a restart");
 }
 
 static void test_pkg_install_bigger_than_free_space_refused(void)

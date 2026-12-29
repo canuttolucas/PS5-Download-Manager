@@ -266,8 +266,10 @@ HTTP on port 8130 (`web.c`). Bodies are JSON. `/api/` answers only the page itse
 | `DELETE /api/saved/<id>` | Remove it from the list |
 | `GET /api/history` | The last 100 finished and cancelled downloads: name, path, size, time, state (`done`, `missing`, `deleted`, `cancelled`). Moves, renames and deletes made in the file manager are followed. |
 | `DELETE /api/history/<id>` | Drop a record; the file stays |
+| `DELETE /api/history` | Drop every record; the files stay |
 | `GET /api/extractions` | The last extractions: archive, folder, time, state (`done`, `failed`, `cancelled`, `missing`, `deleted`), code, error and the packages that came out and are still there. Moves and deletions are followed. |
 | `DELETE /api/extractions/<id>` | Drop a record; the files stay |
+| `DELETE /api/extractions` | Drop every record; the files stay |
 | `GET /api/pkg` | `installs` (state `waiting`, `installing`, `done`, `failed`, `unknown`; `error` `space`, `refused`, `installer`, `gone`, `unknown`, with the installer's `code`) and the packages `found` by the last scan |
 | `POST /api/pkg/scan` | Look for packages in the roots |
 | `POST /api/pkg/check` | `{path}`. What the package is (`name`, `title_id`, `kind`, `version`, `size`, `icon`), whether its game is on the PS5 already (`installed`, `installed_version`: its folder in `/user/app`, `/system_ex/app` or an extended drive holds `sce_sys`, an `app.pkg` or an `eboot.bin`, or is not empty and the menu's copy in `appmeta` tells what the game is), and the console's `free` and `margin`, for the page to confirm |

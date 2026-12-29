@@ -167,6 +167,14 @@ int history_remove(int id)
     return found;
 }
 
+void history_clear(void)
+{
+    pthread_mutex_lock(&g_lock);
+    g_n = 0;
+    save_locked();
+    pthread_mutex_unlock(&g_lock);
+}
+
 int history_has_file(const char *name, long long size)
 {
     int found = 0;

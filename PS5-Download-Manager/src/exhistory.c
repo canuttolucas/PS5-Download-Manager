@@ -162,6 +162,14 @@ int exhist_remove(int id)
     return found;
 }
 
+void exhist_clear(void)
+{
+    pthread_mutex_lock(&g_lock);
+    g_n = 0;
+    save_locked();
+    pthread_mutex_unlock(&g_lock);
+}
+
 void exhist_json(jb_t *b)
 {
     pthread_mutex_lock(&g_lock);

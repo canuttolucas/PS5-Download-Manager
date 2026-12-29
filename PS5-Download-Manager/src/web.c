@@ -705,6 +705,9 @@ static void handle(int fd)
         send_log(fd, query);
     } else if (!strncmp(target, "/api/downloads", 14) && (target[14] == 0 || target[14] == '/')) {
         api_downloads(fd, method, target[14] ? target + 15 : "", body);
+    } else if (!strcmp(target, "/api/history") && !strcmp(method, "DELETE")) {
+        history_clear();
+        respond_result(fd, 1, "");
     } else if (!strcmp(target, "/api/history")) {
         jb_t b;
         jb_init(&b);
@@ -715,6 +718,9 @@ static void handle(int fd)
         respond_result(fd, history_remove(atoi(target + 13)), "no such record");
     } else if (!strncmp(target, "/api/saved", 10) && (target[10] == 0 || target[10] == '/')) {
         api_saved(fd, method, target[10] ? target + 11 : "", body);
+    } else if (!strcmp(target, "/api/extractions") && !strcmp(method, "DELETE")) {
+        exhist_clear();
+        respond_result(fd, 1, "");
     } else if (!strcmp(target, "/api/extractions")) {
         jb_t b;
         jb_init(&b);

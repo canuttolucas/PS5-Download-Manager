@@ -299,9 +299,9 @@ class H(BaseHTTPRequestHandler):
 
     def do_DELETE(self):
         with LOCK:
-            did = int(self.path.rsplit("/", 1)[1])
+            one = self.path.rsplit("/", 1)[1]
             items = {"history": HISTORY, "saved": SAVED, "extractions": EXTRACTIONS, "pkg": INSTALLS, "torbox": TORBOX}.get(self.path.split("/")[2], DOWNLOADS)
-            items[:] = [d for d in items if d["id"] != did]
+            items[:] = [d for d in items if one.isdigit() and d["id"] != int(one)]
         self.send(200, {"ok": True})
 
     def do_POST(self):

@@ -1037,10 +1037,12 @@ main #page-fs { max-width: none; min-height: 70vh; padding-bottom: 24px; }
           <div id="ex-now"></div>
           <h3 class="sub" data-t="ex_history"></h3>
           <div id="ex-history"></div>
+          <div class="actions" id="ex-clear" hidden></div>
         </div>
         <div class="card">
           <h2 data-t="history"></h2>
           <div id="history"></div>
+          <div class="actions" id="history-clear" hidden></div>
         </div>
       </div>
     </div>
@@ -1215,7 +1217,7 @@ const I18N = {
     phone_3: "Press Download. The PS5 does the rest.", phone_or: "or go to", phone_on: "✓ Phone connected. Paste the link there.", by_hand: "Type with the controller",
     history: "Download history", no_history: "Finished and cancelled downloads show up here.",
     h_done: "on the PS5", h_missing: "not found", h_deleted: "deleted", h_cancelled: "cancelled",
-    move: "Move", delete_file: "Delete file", forget: "Remove from history",
+    move: "Move", delete_file: "Delete file", forget: "Remove from history", clear_all: "Clear all", clear_all_text: "Remove everything from this list? The files stay where they are.",
     extract: "Extract", extract_t: "Extract \"{name}\"", extract_to: "Choose the folder to extract into.", extract_dest: "Will extract into:",
     subfolder: "Put everything in a new subfolder: {name}", exists: "\"{name}\" already exists in this folder. Nothing was extracted. Choose another folder or use a new subfolder.",
     delete_after: "Delete the archive when everything was extracted and checked", password_t: "Password of \"{name}\"",
@@ -1339,7 +1341,7 @@ const I18N = {
     phone_3: "Aperte Baixar. O PS5 faz o resto.", phone_or: "ou acesse", phone_on: "✓ Celular conectado. Cole o link por lá.", by_hand: "Digitar com o controle",
     history: "Histórico de downloads", no_history: "Downloads concluídos e cancelados aparecem aqui.",
     h_done: "no PS5", h_missing: "não encontrado", h_deleted: "excluído", h_cancelled: "cancelado",
-    move: "Mover", delete_file: "Excluir arquivo", forget: "Tirar do histórico",
+    move: "Mover", delete_file: "Excluir arquivo", forget: "Tirar do histórico", clear_all: "Limpar tudo", clear_all_text: "Tirar tudo desta lista? Os arquivos continuam onde estão.",
     extract: "Extrair", extract_t: "Extrair \"{name}\"", extract_to: "Escolha a pasta para onde extrair.", extract_dest: "Vai extrair em:",
     subfolder: "Colocar tudo numa subpasta nova: {name}", exists: "\"{name}\" já existe nesta pasta. Nada foi extraído. Escolha outra pasta ou use uma subpasta nova.",
     delete_after: "Apagar o compactado quando tudo for extraído e conferido", password_t: "Senha de \"{name}\"",
@@ -1463,7 +1465,7 @@ const I18N = {
     phone_3: "Pulsa Descargar. La PS5 hace el resto.", phone_or: "o entra en", phone_on: "✓ Móvil conectado. Pega el enlace allí.", by_hand: "Escribir con el mando",
     history: "Historial de descargas", no_history: "Las descargas terminadas y canceladas aparecen aquí.",
     h_done: "en la PS5", h_missing: "no encontrado", h_deleted: "borrado", h_cancelled: "cancelado",
-    move: "Mover", delete_file: "Borrar archivo", forget: "Quitar del historial",
+    move: "Mover", delete_file: "Borrar archivo", forget: "Quitar del historial", clear_all: "Borrar todo", clear_all_text: "¿Quitar todo de esta lista? Los archivos se quedan donde están.",
     extract: "Extraer", extract_t: "Extraer \"{name}\"", extract_to: "Elige la carpeta donde extraer.", extract_dest: "Se extraerá en:",
     subfolder: "Poner todo en una subcarpeta nueva: {name}", exists: "\"{name}\" ya existe en esta carpeta. No se extrajo nada. Elige otra carpeta o usa una subcarpeta nueva.",
     delete_after: "Borrar el archivo comprimido cuando todo se haya extraído y comprobado", password_t: "Contraseña de \"{name}\"",
@@ -1588,7 +1590,7 @@ const I18N = {
     phone_3: "Appuyez sur Télécharger. La PS5 fait le reste.", phone_or: "ou allez sur", phone_on: "✓ Téléphone connecté. Collez le lien là-bas.", by_hand: "Saisir avec la manette",
     history: "Historique des téléchargements", no_history: "Les téléchargements terminés et annulés apparaissent ici.",
     h_done: "sur la PS5", h_missing: "introuvable", h_deleted: "supprimé", h_cancelled: "annulé",
-    move: "Déplacer", delete_file: "Supprimer le fichier", forget: "Retirer de l'historique",
+    move: "Déplacer", delete_file: "Supprimer le fichier", forget: "Retirer de l'historique", clear_all: "Tout effacer", clear_all_text: "Tout retirer de cette liste ? Les fichiers restent où ils sont.",
     extract: "Extraire", extract_t: "Extraire \"{name}\"", extract_to: "Choisissez le dossier où extraire.", extract_dest: "Sera extrait dans :",
     subfolder: "Tout mettre dans un nouveau sous-dossier : {name}", exists: "\"{name}\" existe déjà dans ce dossier. Rien n'a été extrait. Choisissez un autre dossier ou utilisez un nouveau sous-dossier.",
     delete_after: "Supprimer l'archive quand tout a été extrait et vérifié", password_t: "Mot de passe de \"{name}\"",
@@ -1714,7 +1716,7 @@ const I18N = {
     phone_3: "Tippe auf Herunterladen. Die PS5 erledigt den Rest.", phone_or: "oder öffne", phone_on: "✓ Handy verbunden. Füge den Link dort ein.", by_hand: "Mit dem Controller tippen",
     history: "Download-Verlauf", no_history: "Fertige und abgebrochene Downloads erscheinen hier.",
     h_done: "auf der PS5", h_missing: "nicht gefunden", h_deleted: "gelöscht", h_cancelled: "abgebrochen",
-    move: "Verschieben", delete_file: "Datei löschen", forget: "Aus dem Verlauf entfernen",
+    move: "Verschieben", delete_file: "Datei löschen", forget: "Aus dem Verlauf entfernen", clear_all: "Alles leeren", clear_all_text: "Alles aus dieser Liste entfernen? Die Dateien bleiben, wo sie sind.",
     extract: "Entpacken", extract_t: "\"{name}\" entpacken", extract_to: "Wähle den Ordner zum Entpacken.", extract_dest: "Wird entpackt nach:",
     subfolder: "Alles in einen neuen Unterordner legen: {name}", exists: "\"{name}\" gibt es in diesem Ordner schon. Es wurde nichts entpackt. Wähle einen anderen Ordner oder nutze einen neuen Unterordner.",
     delete_after: "Archiv löschen, wenn alles entpackt und geprüft ist", password_t: "Passwort für \"{name}\"",
@@ -1840,7 +1842,7 @@ const I18N = {
     phone_3: "Нажмите Скачать. Остальное сделает PS5.", phone_or: "или откройте", phone_on: "✓ Телефон подключён. Вставьте ссылку там.", by_hand: "Ввести с геймпада",
     history: "История загрузок", no_history: "Здесь появятся завершённые и отменённые загрузки.",
     h_done: "на PS5", h_missing: "не найден", h_deleted: "удалён", h_cancelled: "отменён",
-    move: "Переместить", delete_file: "Удалить файл", forget: "Убрать из истории",
+    move: "Переместить", delete_file: "Удалить файл", forget: "Убрать из истории", clear_all: "Очистить всё", clear_all_text: "Убрать всё из этого списка? Файлы останутся на месте.",
     extract: "Распаковать", extract_t: "Распаковать \"{name}\"", extract_to: "Выберите папку для распаковки.", extract_dest: "Будет распаковано в:",
     subfolder: "Положить всё в новую подпапку: {name}", exists: "\"{name}\" уже есть в этой папке. Ничего не распаковано. Выберите другую папку или новую подпапку.",
     delete_after: "Удалить архив, когда всё распаковано и проверено", password_t: "Пароль для \"{name}\"",
@@ -1964,7 +1966,7 @@ const I18N = {
     phone_3: "ダウンロードを押せば、あとは PS5 が行います。", phone_or: "または次を開く:", phone_on: "✓ スマホが接続されました。そちらにリンクを貼り付けてください。", by_hand: "コントローラーで入力",
     history: "ダウンロード履歴", no_history: "完了またはキャンセルしたダウンロードがここに表示されます。",
     h_done: "PS5 内", h_missing: "見つかりません", h_deleted: "削除済み", h_cancelled: "キャンセル済み",
-    move: "移動", delete_file: "ファイルを削除", forget: "履歴から削除",
+    move: "移動", delete_file: "ファイルを削除", forget: "履歴から削除", clear_all: "すべて消去", clear_all_text: "この一覧をすべて消去しますか？ファイルはそのまま残ります。",
     extract: "展開", extract_t: "\"{name}\" を展開", extract_to: "展開先のフォルダーを選んでください。", extract_dest: "展開先:",
     subfolder: "すべて新しいサブフォルダーに入れる: {name}", exists: "\"{name}\" はこのフォルダーにすでにあります。何も展開していません。別のフォルダーか新しいサブフォルダーを選んでください。",
     delete_after: "すべて展開して確認できたらアーカイブを削除する", password_t: "\"{name}\" のパスワード",
@@ -3154,24 +3156,45 @@ function renderTorbox() {
 }
 
 /* "Remove from the list": the row leaves at once, and an answer of the server from before does not bring it back. A second
- * tap in the same place would fall on the row that came up there, so it does not count. */
+ * tap in the same place would fall on the row that came up there, so it does not count. The time is in the key because a
+ * new extraction can get the number of one that was removed. */
 const FORGET_AGAIN_MS = 400;
 let forgotten = {}, forgotAt = 0;
-function notForgotten(base, items) { return items.filter(function (x) { return !forgotten[base + x.id]; }); }
-function forgetRow(base, id, reload) {
-  const key = base + id;
+function rowKey(base, x) { return base + x.id + "@" + x.time; }
+function notForgotten(base, items) { return items.filter(function (x) { return !forgotten[rowKey(base, x)]; }); }
+function forgetRow(base, x, reload) {
+  const key = rowKey(base, x);
   if (Date.now() - forgotAt < FORGET_AGAIN_MS || forgotten[key]) return;
   forgotAt = Date.now();
   forgotten[key] = true;
   reload();
   act(async function () {
-    try { await api("DELETE", key); }
+    try { await api("DELETE", base + x.id); }
     catch (e) {
       if (e.message === "no such record") return;   /* another page removed it first */
       delete forgotten[key];
       throw e;
     }
   });
+}
+
+/* "Clear all": what this page showed also stays out while an older answer is on its way */
+async function forgetAll(base, title, items, reload) {
+  const ok = await modal({ title: title, text: t("clear_all_text"), yes: t("clear_all"), danger: true });
+  if (!ok) return;
+  const keys = items().map(function (x) { return rowKey(base, x); });
+  keys.forEach(function (k) { forgotten[k] = true; });
+  reload();
+  act(async function () {
+    try { await api("DELETE", base.slice(0, -1)); }
+    catch (e) { keys.forEach(function (k) { delete forgotten[k]; }); throw e; }
+  });
+}
+function clearButton(box, count, fn) {
+  const fresh = el("div");
+  box.hidden = !count;
+  if (count) fresh.appendChild(actionBtn(t("clear_all"), fn, "danger"));
+  redraw(box, fresh);
 }
 
 /* ---------- history ---------- */
@@ -3266,6 +3289,7 @@ function tellFailed(item) {
 function startJob(path, body) { act(async function () { await api("POST", path, body); jobWatch = true; }); }
 function renderHistory() {
   const list = el("div");
+  clearButton($("history-clear"), historyData.length, function () { forgetAll(HISTORY_API, t("history"), function () { return historyData; }, showHistory); });
   if (!historyData.length) { list.appendChild(el("p", "empty", t("no_history"))); redraw($("history"), list); return; }
   historyData.forEach(function (h) {
     const box = el("div", "dl"), title = el("div", "name", h.name), dir = parentOf(h.path), a = el("div", "actions");
@@ -3286,7 +3310,7 @@ function renderHistory() {
         if (ok) startJob("/api/fs/delete", { paths: [h.path] });
       }, "danger"));
     }
-    a.appendChild(actionBtn(t("forget"), function () { forgetRow(HISTORY_API, h.id, showHistory); }));
+    a.appendChild(actionBtn(t("forget"), function () { forgetRow(HISTORY_API, h, showHistory); }));
     box.appendChild(a);
     list.appendChild(box);
   });
@@ -3354,6 +3378,7 @@ function renderFaq() {
 }
 function renderExtractions() {
   const list = el("div");
+  clearButton($("ex-clear"), exData.length, function () { forgetAll(EX_API, t("ex_history"), function () { return exData; }, showExtractions); });
   if (!exData.length) { list.appendChild(el("p", "empty", t("no_ex"))); redraw($("ex-history"), list); return; }
   exData.forEach(function (x) {
     const box = el("div", "dl"), title = el("div", "name", x.name), a = el("div", "actions");
@@ -3374,7 +3399,7 @@ function renderExtractions() {
       box.appendChild(ul);
     }
     if (x.state === "done") a.appendChild(actionBtn(t("open_folder"), function () { showTab("fs"); openFolder(x.out); }));
-    a.appendChild(actionBtn(t("forget"), function () { forgetRow(EX_API, x.id, showExtractions); }));
+    a.appendChild(actionBtn(t("forget"), function () { forgetRow(EX_API, x, showExtractions); }));
     box.appendChild(a);
     list.appendChild(box);
   });
