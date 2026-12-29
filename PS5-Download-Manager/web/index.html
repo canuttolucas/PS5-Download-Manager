@@ -3395,13 +3395,15 @@ function renderPkg() {
   pkgData.found.forEach(function (p) { there[p.path] = true; });
   pkgData.installs.forEach(function (p) {
     const box = el("div", "dl"), title = el("div", "name pkg-name"), a = el("div", "actions");
+    /* Refused because this version is there already: for the user it is installed, not a failure */
+    const same = p.state === "failed" && p.error === "same";
     box.setAttribute("data-key", p.id);
     title.appendChild(el("span", "", p.name || baseName(p.path)));
     if (p.state === "waiting" || p.state === "installing") busy[p.path] = true;
-    if (p.state === "done") installed[p.path] = true;
+    if (p.state === "done" || same) installed[p.path] = true;
     const loc = pkgLocBadge(p.path);
     if (loc) title.appendChild(loc);
-    title.appendChild(el("span", "badge " + p.state, t("pkg_" + p.state)));
+    title.appendChild(el("span", "badge " + (same ? "done" : p.state), t(same ? "pkg_done" : "pkg_" + p.state)));
     box.appendChild(pkgHead(p, title));
     if (p.state === "installing") {
       const pct = p.total > 0 ? Math.min(100, p.got * 100 / p.total) : 0;
@@ -3410,13 +3412,13 @@ function renderPkg() {
     }
     box.appendChild(el("p", "hint", (p.state === "done" ? fmtDate(p.time) + " · " : "") + pkgFacts(p)));
     box.appendChild(el("p", "hint pkg-path", placeText(p.path)));
-    if (p.error) box.appendChild(el("p", "msg bad", t("pkg_e_" + p.error, { code: "0x" + (p.code >>> 0).toString(16) })));
-    if (p.state === "failed" && p.error !== "gone") a.appendChild(actionBtn(t("pkg_again"), function () { installPkgs([p.path]); }, "primary"));
+    if (p.error) box.appendChild(el("p", "msg " + (same ? "ok" : "bad"), t("pkg_e_" + p.error, { code: "0x" + (p.code >>> 0).toString(16) })));
+    if (p.state === "failed" && p.error !== "gone" && !same) a.appendChild(actionBtn(t("pkg_again"), function () { installPkgs([p.path]); }, "primary"));
     let del = null;
     if (p.state === "done" && p.deleted) {
       box.appendChild(el("p", "msg ok", t("pkg_deleted_done")));
-    } else if (p.state === "done" && there[p.path] && !busy[p.path]) {
-      box.appendChild(el("p", "msg ok", t("pkg_can_delete", { size: fmtBytes(p.size) })));
+    } else if ((p.state === "done" || same) && there[p.path] && !busy[p.path]) {
+      if (!same) box.appendChild(el("p", "msg ok", t("pkg_can_delete", { size: fmtBytes(p.size) })));
       del = actionBtn(t("pkg_delete"), function () { deletePkg(p.path); }, "danger");
     }
     if (p.state !== "installing" || p.stuck) a.appendChild(actionBtn(t("pkg_take_off"), function () {
