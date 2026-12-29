@@ -221,7 +221,9 @@ static void test_pkg_install_over_an_installed_game_waits_for_its_own_end(void)
           stays(path), "nor do other words for the same installation");
     check(install_with("playable 10 10,playable 10 10,installing 2 5,completed 10 10", path, sizeof(path)) && says(pkg_json, "\"id\":3,\"state\":\"done\""),
           "seen going on, it ends installed");
-    check(went(path) && says(pkg_json, "\"deleted\":true"), "and its file is deleted");
+    int gone = went(path);
+    for (int i = 0; i < 50 && !says(pkg_json, "\"deleted\":true"); i++) sleep_ms(20);  /* told just after the file went */
+    check(gone && says(pkg_json, "\"deleted\":true"), "and its file is deleted");
     check(install_with("completed 10 10,completed 5 5", path, sizeof(path)) && says(pkg_json, "\"id\":4,\"state\":\"done\""), "another size is another installation");
     check(install_with("none 0 0,completed 5 5", path, sizeof(path)) && says(pkg_json, "\"id\":5,\"state\":\"done\"") && went(path),
           "a small package on a clean console ends at once");
@@ -522,6 +524,55 @@ static void test_pkg_check_a_game_installed_from_a_pkg_is_installed(void)
     unlink(ps5);
 }
 
+/* The installer refuses the PS5 package at path with this code, and the list says that error */
+static int refused_as(const char *path, const char *code, const char *error)
+{
+    char err[200] = "", want[64];
+    setenv("PS5DM_INSTALLER_REFUSES", code, 1);
+    int ok = pkg_install(path, 1, err, sizeof(err));
+    for (int i = 0; i < 200 && pkg_is_active(); i++) sleep_ms(50);
+    unsetenv("PS5DM_INSTALLER_REFUSES");
+    snprintf(want, sizeof(want), "\"error\":\"%s\"", error);
+    ok = ok && says(pkg_json, "\"state\":\"failed\"") && says(pkg_json, want);
+    jb_t b;
+    jb_init(&b);
+    pkg_json(&b);
+    const char *id = strstr(b.buf, "\"id\":");
+    if (id) pkg_remove(atoi(id + 5));
+    jb_free(&b);
+    return ok;
+}
+
+static void test_pkg_install_the_version_already_there_is_told_as_such(void)
+{
+    /* arrange: the version of the package is the one installed */
+    char ps5[400], cwd[400], file[400];
+    const char *same = "{\"titleId\":\"PPSA00001\",\"contentVersion\":\"01.002.000\"}", *older = "{\"titleId\":\"PPSA00001\",\"contentVersion\":\"01.001.000\"}";
+    snprintf(ps5, sizeof(ps5), "%s/same.pkg", g_root);
+    snprintf(file, sizeof(file), "%s/pkg.json", g_root);
+    make_ps5(ps5);
+    unlink(file);
+    if (!getcwd(cwd, sizeof(cwd)) || chdir(g_root) != 0) return check(0, "same version: the folder of the installed games");
+    mkdir("ps5dm-titles", 0777);
+    mkdir("ps5dm-titles/PPSA00001", 0777);
+    write_file("ps5dm-titles/PPSA00001/app.pkg", "x", 1);
+    mkdir("ps5dm-appmeta", 0777);
+    mkdir("ps5dm-appmeta/PPSA00001", 0777);
+    write_file("ps5dm-appmeta/PPSA00001/param.json", same, strlen(same));
+    pkg_init(g_root);
+    /* act and assert */
+    check(refused_as(ps5, "80b21605", "same"), "same version: said to be installed already");
+    check(stays(ps5), "same version: its file is kept");
+    check(refused_as(ps5, "80b2116f", "refused") && refused_as(ps5, "80b21104", "space") && refused_as(ps5, "80b21401", "installer"),
+          "same version: other refusals are told as before");
+    write_file("ps5dm-appmeta/PPSA00001/param.json", older, strlen(older));
+    check(refused_as(ps5, "80b21605", "refused"), "another version: not said to be the same");
+    pkg_stop();
+    unlink("ps5dm-titles/PPSA00001/app.pkg");
+    if (chdir(cwd) != 0) check(0, "same version: back to where the test started");
+    unlink(ps5);
+}
+
 int main(void)
 {
     char tmpl[] = "/tmp/ps5dm-pkg-XXXXXX", cmd[300];
@@ -539,6 +590,7 @@ int main(void)
     test_pkg_check_tells_size_and_free_space();
     test_pkg_icon_from_package_and_game_folder_shown();
     test_pkg_check_a_game_installed_from_a_pkg_is_installed();
+    test_pkg_install_the_version_already_there_is_told_as_such();
     test_exhistory_follows_the_files();
     snprintf(cmd, sizeof(cmd), "rm -rf '%s'", g_root);
     int r = system(cmd);

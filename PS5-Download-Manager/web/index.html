@@ -991,6 +991,8 @@ const I18N = {
     pkg_done_t: "Installation complete", pkg_done_del_text: "\"{name}\" is installed. Delete the PKG file now to free {size}?",
     pkg_auto_inst: "Auto-install PKG after download (3s)", pkg_auto_inst_hint: "Shows a 3-second countdown when a PKG download finishes and starts installing automatically unless you cancel.", pkg_auto_inst_text: "\"{name}\" is ready. Installing automatically in {s}s…", pkg_auto_inst_del_note: "The PKG file will be deleted automatically after installation.",
     no_space: "Not enough space: it needs {need} and this drive has {free} free. Free up space, or choose an external drive.",
+    rv_same: "{name}: this same update (v{version}) is already installed. The PS5 refuses to install it again.",
+    pkg_e_same: "This version is already installed on the PS5. There is nothing else to do.",
     pkg_e_refused: "The PS5 refused it. This same game or update may already be there, or an earlier installation is still finishing.",
     pkg_e_installer: "The PS5's installer refused it (code {code}).",
     pkg_e_gone: "The file is no longer there.",
@@ -1116,6 +1118,8 @@ const I18N = {
     pkg_done_t: "Instalação concluída", pkg_done_del_text: "\"{name}\" foi instalado. Deseja excluir o arquivo PKG agora para liberar {size}?",
     pkg_auto_inst: "Auto-instalar PKG após o download (3s)", pkg_auto_inst_hint: "Mostra uma contagem de 3 segundos quando um PKG termina de baixar e inicia a instalação automaticamente, a menos que você cancele.", pkg_auto_inst_text: "\"{name}\" terminou de baixar. Instalando automaticamente em {s}s…", pkg_auto_inst_del_note: "O arquivo PKG será excluído automaticamente após a instalação.",
     no_space: "Sem espaço: precisa de {need} e esse disco tem {free} livres. Libere espaço ou escolha um HD externo.",
+    rv_same: "{name}: esta mesma atualização (v{version}) já está instalada. O PS5 recusa instalar de novo.",
+    pkg_e_same: "Esta versão já está instalada no PS5. Não é preciso fazer mais nada.",
     pkg_e_refused: "O PS5 recusou. Este mesmo jogo ou atualização já pode estar lá, ou uma instalação anterior ainda está terminando.",
     pkg_e_installer: "O instalador do PS5 recusou (código {code}).",
     pkg_e_gone: "O arquivo não está mais lá.",
@@ -1241,6 +1245,8 @@ const I18N = {
     pkg_done_t: "Instalación completada", pkg_done_del_text: "\"{name}\" se ha instalado. ¿Borrar el archivo PKG ahora para liberar {size}?",
     pkg_auto_inst: "Autoinstalar PKG tras la descarga (3s)", pkg_auto_inst_hint: "Muestra una cuenta atrás de 3 segundos al terminar un PKG e inicia la instalación automáticamente si no cancelas.", pkg_auto_inst_text: "\"{name}\" está listo. Instalando automáticamente en {s}s…", pkg_auto_inst_del_note: "El archivo PKG se eliminará automáticamente tras la instalación.",
     no_space: "No hay espacio: necesita {need} y este disco tiene {free} libres. Libera espacio o elige un disco externo.",
+    rv_same: "{name}: esta misma actualización (v{version}) ya está instalada. La PS5 se niega a instalarla otra vez.",
+    pkg_e_same: "Esta versión ya está instalada en la PS5. No hace falta hacer nada más.",
     pkg_e_refused: "La PS5 lo rechazó. Puede que este juego o actualización ya esté, o que una instalación anterior aún esté terminando.",
     pkg_e_installer: "El instalador de la PS5 lo rechazó (código {code}).",
     pkg_e_gone: "El archivo ya no está.",
@@ -1367,6 +1373,8 @@ const I18N = {
     pkg_done_t: "Installation terminée", pkg_done_del_text: "« {name} » est installé. Supprimer le fichier PKG maintenant pour libérer {size} ?",
     pkg_auto_inst: "Installer le PKG automatiquement (3s)", pkg_auto_inst_hint: "Affiche un compte à rebours de 3 secondes à la fin d'un PKG et lance l'installation automatiquement sauf annulation.", pkg_auto_inst_text: "« {name} » est prêt. Installation automatique dans {s}s…", pkg_auto_inst_del_note: "Le fichier PKG sera supprimé automatiquement après l'installation.",
     no_space: "Pas assez d'espace : il faut {need} et ce disque a {free} libres. Libérez de l'espace ou choisissez un disque externe.",
+    rv_same: "{name} : cette même mise à jour (v{version}) est déjà installée. La PS5 refuse de l'installer à nouveau.",
+    pkg_e_same: "Cette version est déjà installée sur la PS5. Il n'y a rien d'autre à faire.",
     pkg_e_refused: "La PS5 l'a refusé. Ce jeu ou cette mise à jour est peut-être déjà là, ou une installation précédente se termine encore.",
     pkg_e_installer: "L'installateur de la PS5 l'a refusé (code {code}).",
     pkg_e_gone: "Le fichier n'est plus là.",
@@ -1494,6 +1502,8 @@ const I18N = {
     pkg_done_t: "Installation abgeschlossen", pkg_done_del_text: "\"{name}\" wurde installiert. Die PKG-Datei jetzt löschen, um {size} freizugeben?",
     pkg_auto_inst: "PKG nach Download automatisch installieren (3s)", pkg_auto_inst_hint: "Zeigt nach dem PKG-Download einen 3-Sekunden-Countdown und startet die Installation automatisch, sofern du nicht abbrichst.", pkg_auto_inst_text: "\"{name}\" ist fertig. Automatische Installation in {s}s…", pkg_auto_inst_del_note: "Die PKG-Datei wird nach der Installation automatisch gelöscht.",
     no_space: "Nicht genug Platz: braucht {need}, auf diesem Laufwerk sind {free} frei. Schaffe Platz oder wähle ein externes Laufwerk.",
+    rv_same: "{name}: Genau dieses Update (v{version}) ist bereits installiert. Die PS5 lehnt eine erneute Installation ab.",
+    pkg_e_same: "Diese Version ist bereits auf der PS5 installiert. Mehr ist nicht zu tun.",
     pkg_e_refused: "Die PS5 hat es abgelehnt. Vielleicht ist dieses Spiel oder Update schon da, oder eine frühere Installation läuft noch.",
     pkg_e_installer: "Der Installer der PS5 hat es abgelehnt (Code {code}).",
     pkg_e_gone: "Die Datei ist nicht mehr da.",
@@ -1621,6 +1631,8 @@ const I18N = {
     pkg_done_t: "Установка завершена", pkg_done_del_text: "«{name}» установлена. Удалить файл PKG сейчас, чтобы освободить {size}?",
     pkg_auto_inst: "Автоустановка PKG после загрузки (3с)", pkg_auto_inst_hint: "Показывает 3-секундный отсчёт после загрузки PKG и автоматически начинает установку, если не отменить.", pkg_auto_inst_text: "«{name}» загружен. Автоматическая установка через {s}с…", pkg_auto_inst_del_note: "Файл PKG будет автоматически удалён после установки.",
     no_space: "Недостаточно места: нужно {need}, на этом диске свободно {free}. Освободите место или выберите внешний диск.",
+    rv_same: "{name}: это же обновление (v{version}) уже установлено. PS5 отказывается устанавливать его снова.",
+    pkg_e_same: "Эта версия уже установлена на PS5. Больше ничего делать не нужно.",
     pkg_e_refused: "PS5 отказалась. Возможно, эта игра или обновление уже есть, или предыдущая установка ещё завершается.",
     pkg_e_installer: "Установщик PS5 отказал (код {code}).",
     pkg_e_gone: "Файла больше нет.",
@@ -1746,6 +1758,8 @@ const I18N = {
     pkg_done_t: "インストール完了", pkg_done_del_text: "「{name}」をインストールしました。PKG ファイルを削除して {size} 空けますか？",
     pkg_auto_inst: "ダウンロード後に PKG を自動インストール（3秒）", pkg_auto_inst_hint: "PKG のダウンロード完了後に3秒カウントダウンを表示し、キャンセルしなければ自動でインストールを開始します。", pkg_auto_inst_text: "「{name}」の準備ができました。{s}秒後に自動インストールします…", pkg_auto_inst_del_note: "インストール完了後、PKG ファイルは自動的に削除されます。",
     no_space: "容量が足りません: 必要 {need}、このドライブの空き {free}。空きを作るか、外付けドライブを選んでください。",
+    rv_same: "{name}: 同じアップデート (v{version}) がすでにインストールされています。PS5 は再インストールを拒否します。",
+    pkg_e_same: "このバージョンはすでに PS5 にインストールされています。ほかに必要な操作はありません。",
     pkg_e_refused: "PS5 に拒否されました。このゲームやアップデートがすでにあるか、前のインストールがまだ終わっていない可能性があります。",
     pkg_e_installer: "PS5 のインストーラーに拒否されました（コード {code}）。",
     pkg_e_gone: "ファイルがもうありません。",
@@ -3238,6 +3252,10 @@ function reviewPkgs(pkgs, errors) {
       ol.appendChild(li);
       order.push(c.path);
       if (c.kind === "game" && c.installed) warns.push(t("rv_installed", { name: name, version: c.installed_version ? " (v" + c.installed_version + ")" : "" }));
+    });
+    /* With the game in the same list only the game is told about: what installing it again does to the update is not known */
+    if (!hasGame) g.pkgs.forEach(function (c) {
+      if (c.kind === "update" && c.version && c.version === c.installed_version) warns.push(t("rv_same", { name: name, version: c.version }));
     });
     if (!hasGame && !first.installed && first.kind !== "game") warns.push(t("rv_no_base", { name: name }));
     card.appendChild(ol); node.appendChild(card);

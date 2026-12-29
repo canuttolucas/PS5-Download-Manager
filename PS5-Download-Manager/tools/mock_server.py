@@ -75,6 +75,8 @@ ICON = ROOT / "assets" / "launcher" / "icon0.png"
 PKG_FREE = 42 * GB  # free on the console, for the installations
 INSTALLS = [dict(pkg("/mnt/usb0/backup/old.pkg", "Old Homebrew", "game", 3 * GB), id=1, state="failed", time=int(START), got=0, total=0,
                  code=0x80b21104, error="space"),
+            dict(pkg("/mnt/usb0/games/big-game-update.pkg", "Big Game", "update", 300 * 1024 ** 2, "PPSA01234", icon=False, installed=True), id=3,
+                 state="failed", time=int(START), got=0, total=0, code=0x80b21605, error="same"),
             dict(pkg("/data/homebrew/store.pkg", "Homebrew Store", "game", 48 * 1024 ** 2), id=2, state="done", time=int(START), got=0,
                  total=0, code=0, error="")]
 SCANNED = False

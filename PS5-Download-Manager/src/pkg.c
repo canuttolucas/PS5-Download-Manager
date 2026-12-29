@@ -49,6 +49,7 @@ typedef struct {
 #define ERR_SPACE      0x80b21104u
 #define ERR_SPACE_2    0x80a30002u
 #define ERR_REFUSED    0x80b2116fu
+#define ERR_SAME       0x80b21605u             /* an update asked for again, with its version there (PS5 14.23, 29 Dec) */
 
 enum { P_WAITING, P_INSTALLING, P_DONE, P_FAILED, P_UNKNOWN, P_COUNT };
 static const char *const k_state[P_COUNT] = { "waiting", "installing", "done", "failed", "unknown" };
@@ -577,7 +578,7 @@ static int installer_submit(const job_t *j, char *content_id, size_t n, int *pat
     if (!err) return 0;
     /* A refusal leaves the library useless in this process until it is started again (ProsperoMgr) */
     installer_close();
-    if ((unsigned)err == ERR_SPACE || (unsigned)err == ERR_SPACE_2) return err;
+    if ((unsigned)err == ERR_SPACE || (unsigned)err == ERR_SPACE_2 || (unsigned)err == ERR_SAME) return err;
     err = install_once(j, 0, content_id, n, patch);
     if (err) installer_close();
     return err;
@@ -604,7 +605,8 @@ static int installer_poll(const char *content_id, int patch, progress_t *p)
 
 /* On a PC: a stand-in that takes every package and finishes it in a few polls. In the tests, PS5DM_INSTALLER
  * holds its answers instead, "status got total" (and an error) each with a comma between them, and the last one stays.
- * PS5DM_INSTALLER_PATCH holds those of the update's own record, and makes the package an update. */
+ * PS5DM_INSTALLER_PATCH holds those of the update's own record, and makes the package an update.
+ * PS5DM_INSTALLER_REFUSES holds the code it refuses every package with. */
 static int g_polls;
 
 static int installer_submit(const job_t *j, char *content_id, size_t n, int *patch)
@@ -612,7 +614,8 @@ static int installer_submit(const job_t *j, char *content_id, size_t n, int *pat
     if (!getenv("PS5DM_INSTALLER")) g_polls = 0;
     snprintf(content_id, n, "%s", j->info.content_id);
     *patch = getenv("PS5DM_INSTALLER_PATCH") != NULL;
-    return 0;
+    const char *refusal = getenv("PS5DM_INSTALLER_REFUSES");
+    return refusal ? (int)strtoul(refusal, NULL, 16) : 0;
 }
 
 static int installer_poll(const char *content_id, int patch, progress_t *p)
@@ -807,7 +810,7 @@ static void finish_locked(job_t *j, int state, const char *error, unsigned code)
 
 static const char *why(unsigned code)
 {
-    return code == ERR_SPACE || code == ERR_SPACE_2 ? "space" : code == ERR_REFUSED ? "refused" : "installer";
+    return code == ERR_SPACE || code == ERR_SPACE_2 ? "space" : code == ERR_REFUSED || code == ERR_SAME ? "refused" : "installer";
 }
 
 /* The PS5's words for something installed; "playable" can come before the end */
@@ -857,10 +860,13 @@ static void submit(const job_t *copy)
     for (int i = 0; i < 2 && !gone && !full && copy->info.content_id[0]; i++) asked[i] = installer_poll(copy->info.content_id, i, &before[i]);
     int code = gone || full ? 0 : installer_submit(copy, cid, sizeof(cid), &patch);
     if (full) log_line("pkg: %s: %s", file_name(copy), err);
+    char there[16];
+    int same = (unsigned)code == ERR_SAME && installed_title(copy->info.title_id, there, sizeof(there)) && there[0] &&
+               !strcmp(there, copy->info.version);
     pthread_mutex_lock(&g_lock);
     job_t *j = find_locked(copy->id);
     if (j && (gone || full || code)) {
-        finish_locked(j, P_FAILED, gone ? "gone" : full ? "space" : why((unsigned)code), (unsigned)code);
+        finish_locked(j, P_FAILED, gone ? "gone" : full ? "space" : same ? "same" : why((unsigned)code), (unsigned)code);
     } else if (j) {
         j->patch = patch;
         j->since = now_ms();
