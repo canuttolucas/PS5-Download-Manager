@@ -4,6 +4,9 @@ include $(PS5_PAYLOAD_SDK)/toolchain/prospero.mk
 
 DEPS_CC := $(CC)
 DEPS_BUILD := build/ps5/deps
+# What nothing calls stays out of the ELF (about 150 KB, most of it from the libraries)
+SECTIONS   := -ffunction-sections -fdata-sections
+DEPS_FLAGS := $(SECTIONS)
 all:
 include tools/mk/deps.mk
 
@@ -13,7 +16,7 @@ ELF       := dist/PS5-Download-Manager-$(VERSION)-b$(BUILD_NUM).elf
 BUILD     := build/ps5
 GEN       := $(BUILD)/gen
 
-CFLAGS    := -std=c11 -Wall -Wextra -Wframe-larger-than=8192 -O2 -Isrc -I$(GEN)
+CFLAGS    := -std=c11 -Wall -Wextra -Wframe-larger-than=8192 -O2 $(SECTIONS) -Isrc -I$(GEN)
 CFLAGS    += -DPSDM_VERSION='"$(VERSION)"' -DPSDM_BUILD=$(BUILD_NUM)
 CFLAGS    += $(DEPS_INC) -DHAVE_CONFIG_H -D__LIBARCHIVE_BUILD
 LDLIBS    += -lSceHttp -lSceSsl -lSceNet -lSceSystemService -lSceAppInstUtil
@@ -27,7 +30,7 @@ all: $(ELF)
 
 $(ELF): $(OBJS) $(DEPS_O)
 	@mkdir -p dist
-	$(CC) $(LDFLAGS) -o $@ $^ $(LDLIBS)
+	$(CC) $(LDFLAGS) -Wl,--gc-sections -o $@ $^ $(LDLIBS)
 	@cp $@ dist/PS5-Download-Manager.elf
 	@echo "[+] Built $@ (and dist/PS5-Download-Manager.elf)"
 
