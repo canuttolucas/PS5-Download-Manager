@@ -94,7 +94,7 @@ Only the site the user pasted is asked. Google sends its files from another of i
 
 A signed link says until when it works: `X-Amz-Date` and `X-Amz-Expires`, the same with `X-Goog-`, or `Expires`. Only the site can sign a new one, so the payload never changes a link.
 
-- When the server refuses such a link (HTTP 400, 401, 403 or 410) after that time, `/api/state` gives the time in `expired`, and the page says so. Both are needed, as the console's clock can be wrong.
+- When the server refuses such a link (HTTP 400, 401, 403 or 410) after that time, `/api/state` gives the time in `expired`, and the page says so. Both are needed, as the console's clock can be wrong. A link that expires in the middle of a download ends it at once, with no more tries (PS5, 29 Dec: they took 3 minutes).
 - A link found on an open page keeps that page (`has_page`, saved in `queue.json` until the file is complete, never sent to our page nor logged). "Get a new link on the page" opens it again, and the new link goes on with the same part file. Any other link is replaced by hand with "New link".
 
 ### Link of an open page

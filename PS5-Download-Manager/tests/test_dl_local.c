@@ -47,6 +47,7 @@ static struct {
     long long first[10];      /* when it was first asked for */
     int one_site_file;        /* only one /twin/ at a time: another gets 429, as some file hosts do */
     int whole;                /* this /twin/ is only sent whole, without ranges */
+    volatile int locked;      /* the links of /twin/ expired: 403, and what is being sent is cut */
     int hold_ms;              /* how long a request waits for its answer */
     int loops;           /* requests to /loop-a and /loop-b, which redirect to each other */
 } S = { .lock = PTHREAD_MUTEX_INITIALIZER, .ranges = 1 };
@@ -105,6 +106,11 @@ static void *serve_one(void *arg)
         if (!strncmp(path, "/files/leak", 11) && strstr(req, "\r\nReferer: http://127.0.0.1/\r\n") && strstr(req, "Test/1")) S.right++;
         pthread_mutex_unlock(&S.lock);
         if (!strncmp(path, "/needs", 6) && !logged) {
+            const char *m = "HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+            send_all(fd, m, strlen(m));
+            break;
+        }
+        if (!strncmp(path, "/twin/", 6) && S.locked) {
             const char *m = "HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
             send_all(fd, m, strlen(m));
             break;
@@ -213,7 +219,7 @@ static void *serve_one(void *arg)
             for (long long i = start; i <= end;) {
                 size_t k = 0;
                 while (k < sizeof(buf) && i <= end) buf[k++] = (char)byte_at(i++, seed);
-                if (cut >= 0 && sent + (long long)k > cut) { send_ok = 0; break; }
+                if ((cut >= 0 && sent + (long long)k > cut) || (twin && S.locked)) { send_ok = 0; break; }
                 ssize_t w = send(fd, buf, k, MSG_NOSIGNAL);
                 if (w <= 0) { send_ok = 0; break; }
                 sent += w;
@@ -366,7 +372,7 @@ static void server(int ranges, int max_conns, int cuts, int slow_us)
     S.cut_after = 300 * 1024;
     S.slow_us = slow_us;
     S.sent = 0;
-    S.one_site_file = S.whole = S.hold_ms = 0;
+    S.one_site_file = S.whole = S.hold_ms = S.locked = 0;
     memset(S.most, 0, sizeof(S.most));
     memset(S.first, 0, sizeof(S.first));
     pthread_mutex_unlock(&S.lock);
@@ -1586,6 +1592,45 @@ static void test_dl_first_makes_room_without_losing_what_cannot_resume(void)
     finish_twins("cannot resume", a, b);
 }
 
+static void link_expires_midway(const char *what)
+{
+    /* arrange */
+    char url[160], err[192], msg[160];
+    server(1, 0, 0, 8000);
+    long long at = (long long)time(NULL) + 2;
+    snprintf(url, sizeof(url), "/twin/1/x?Expires=%lld", at);
+    int id = add(url, 4);
+    wait_for(id, 1);
+    while ((long long)time(NULL) <= at) sleep_ms(20);
+    /* act */
+    long long t = now_ms();
+    S.locked = 1;
+    view_t v = wait_for(id, 0);
+    t = now_ms() - t;
+    /* assert */
+    snprintf(msg, sizeof(msg), "%s: told in seconds, not after minutes of tries (%lld ms)", what, t);
+    check(!strcmp(v.state, "failed") && v.expired > 0 && t < 10000, msg);
+    server(1, 0, 0, 0);
+    snprintf(url, sizeof(url), "http://127.0.0.1:%d/twin/1/x?Expires=99999999999", g_port);
+    long long had = v.done;
+    dl_set_url(id, url, NULL, 0, err, sizeof(err));
+    v = wait_for(id, 0);
+    snprintf(msg, sizeof(msg), "%s: a new link goes on from there", what);
+    check(had > 0 && !strcmp(v.state, "done") && file_matches("twin1.bin", 1), msg);
+    dl_remove(id);
+    remove_file("twin1.bin");
+}
+
+static void test_dl_link_that_expires_midway_is_told_at_once(void)
+{
+    link_expires_midway("expires midway");
+    setenv("PS5DM_IN_ORDER", "1", 1);
+    setenv("PS5DM_CHUNK", "65536", 1);
+    link_expires_midway("expires midway in order");
+    unsetenv("PS5DM_CHUNK");
+    unsetenv("PS5DM_IN_ORDER");
+}
+
 static void test_dl_auto_second_is_tuned_only_when_it_comes_first(void)
 {
     setenv("PS5DM_AUTO_MS", "300", 1);
@@ -1654,6 +1699,7 @@ static void (*const tests[])(void) = {
     test_dl_gone_link_beside_another_fails_at_once,
     test_dl_two_that_do_not_fit_together_second_waits,
     test_dl_auto_second_is_tuned_only_when_it_comes_first,
+    test_dl_link_that_expires_midway_is_told_at_once,
     test_dl_first_that_waits_for_space_starts_with_a_third_around,
     test_dl_waits_for_space_tries_again_when_one_ends,
     test_dl_stopped_while_it_is_looked_at_does_not_wait_in_the_queue,

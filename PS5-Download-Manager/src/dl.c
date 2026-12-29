@@ -775,6 +775,11 @@ static int work_segment(worker_t *w, http_sess_t *sess, int si, char *buf, size_
                 return 0;
             }
             set_werr(d, info.error);
+            if (expired_at(d, info.error)) {
+                /* No try can help: the user has to give a new link */
+                release(d, si);
+                return 0;
+            }
             if (++fails >= MAX_TRIES) {
                 log_line("dl %d: connection %d gave up after %d tries: %s", d->id, w->idx + 1, fails, info.error);
                 release(d, si);
@@ -2210,7 +2215,7 @@ static void run(dl_t *d)
             refreshed++;
             rounds_idle = 0;
         }
-        if (rounds_idle >= MAX_ROUNDS) break;
+        if (rounds_idle >= MAX_ROUNDS || expired_at(d, d->werr)) break;
         nworkers = ranges ? (accepted > 0 ? accepted : 1) : 1;
         if (ac.enabled && nworkers > ac.cap) nworkers = ac.cap;
         if (nworkers > d->conns) nworkers = d->conns;
