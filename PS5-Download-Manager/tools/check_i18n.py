@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Checks that every language of the dashboard's I18N table says the same things as English.
 
-Same keys and the same {placeholders}, and a text for every key written in a data-t="..." or a
+Same keys and the same {placeholders}, and a text for every key written in a data-t="...", a data-a="..." or a
 t("..."), not for the ones chosen or built as the page runs. A missing key would show its name. Run by `make test`. Adapted from BlueBird.
 """
 import re
@@ -88,7 +88,7 @@ def check(page):
     text = page.read_text(encoding="utf-8")
     table = languages(text)
     english = table["en"]
-    asked = set(re.findall(r'data-t="(\w+)"', text)) | set(re.findall(r'\bt\("(\w+)"[,)]', text))
+    asked = set(re.findall(r'data-[ta]="(\w+)"', text)) | set(re.findall(r'\bt\("(\w+)"[,)]', text))
     problems = [f"{key} is asked for by the page and has no text" for key in sorted(asked - english.keys())]
     for name, lang in table.items():
         for key in english.keys() - lang.keys():

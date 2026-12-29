@@ -6,6 +6,7 @@ Usage: python tools/mock_server.py [port]   (default port 8130)
 http://localhost:8130 is the page of a phone or PC, http://127.0.0.1:8130 the one on the TV.
 """
 import json
+import math
 import re
 import sys
 import threading
@@ -92,7 +93,7 @@ SAVED = [{"id": 2, "url": "https://files.example.org/games/my-homebrew.zip?token
 SAVED_NEXT = 3
 HISTORY = [{"id": 1, "state": "done", "name": "store.pkg", "path": "/data/homebrew/store.pkg", "size": 48 * 1024 ** 2, "time": int(START)}]
 CATCH = None
-SETTINGS = {"limit": 0, "favorites": ["/data/games"], "torbox": False}
+SETTINGS = {"limit": 0, "favorites": ["/data/games"], "torbox": False, "pkg_auto_install": False, "pkg_auto_delete": False}
 # A newer release, as GitHub would answer; POST /api/update walks it through downloading and launching
 UPDATE = {"current": VERSION, "latest": "1.3.0", "available": True, "state": "idle", "error": "",
           "loaded": 0, "total": -1}
@@ -101,6 +102,21 @@ SUPPORT = True              # the support balloon is due until the page answers 
 TORBOX = []  # magnet links waiting for TorBox: adding, waiting (progress grows), then choose
 NEXT_ID = 4
 LOG = [f"[12:00:00.000] main | PS5 Download Manager {VERSION} (mock)"]
+
+
+def starts_in(i):
+    return max(0, math.ceil(i.get("hold", 0) - time.time())) if i["state"] == "waiting" else 0
+
+
+def ended(d):
+    """A download that ends goes to the history, and a package on to its installation when that is set."""
+    path = d["dir"] + "/" + d["name"]
+    HISTORY.insert(0, {"id": max([h["id"] for h in HISTORY] or [0]) + 1, "state": "done", "name": d["name"], "path": path, "size": d["size"], "time": int(time.time())})
+    if d["name"].endswith(".pkg"):
+        FOUND.insert(0, pkg(path, d["name"][:-4], "game", d["size"], icon=False))
+        if SETTINGS["pkg_auto_install"]:
+            INSTALLS.insert(0, dict(FOUND[0], id=max([i["id"] for i in INSTALLS] or [0]) + 1, state="waiting", time=int(time.time()), got=0, total=0,
+                                    code=0, error="", hold=time.time() + 10, delete_after=SETTINGS["pkg_auto_delete"]))
 
 
 def tick():
@@ -117,6 +133,7 @@ def tick():
             d["eta"] = int((d["size"] - d["done"]) / d["speed"]) if d["size"] > 0 else -1
             if d["size"] > 0 and d["done"] >= d["size"]:
                 d["state"] = "done"
+                ended(d)
         if d["state"] == "queued" and sum(x["state"] == "running" for x in DOWNLOADS) < 2 and (d["id"] == FIRST or not any(x["id"] == FIRST and x["state"] == "queued" for x in DOWNLOADS)):
             d["state"] = "running"
             d["size"] = d["size"] if d["size"] > 0 else 2 * GB
@@ -128,7 +145,7 @@ def tick():
                 i["state"] = "done"
     if not any(i["state"] == "installing" for i in INSTALLS):
         for i in reversed(INSTALLS):
-            if i["state"] == "waiting":
+            if i["state"] == "waiting" and starts_in(i) == 0:
                 i["state"], i["total"] = "installing", i["size"]
                 break
     if CATCH and CATCH["state"] == "opening":
@@ -237,7 +254,7 @@ class H(BaseHTTPRequestHandler):
                 if any(x in (self.headers.get("User-Agent") or "") for x in ("iPhone", "Android", "Mobile")):
                     PHONE = time.time()
                 return self.send(200, {"version": VERSION, "build": BUILD, "firmware": "9.60", "lang": "pt", "uptime": int(time.time() - START),
-                                       "roots_loaded": 121, "phone": time.time() - PHONE < 6, "address": f"http://192.168.100.14:{self.server.server_port}", "downloads": DOWNLOADS, "settings": SETTINGS, "catch": CATCH, "torbox": TORBOX, "update": update_state(), "support": SUPPORT, "job": JOB and {k: v for k, v in JOB.items() if k != "paths"}})
+                                       "roots_loaded": 121, "phone": time.time() - PHONE < 6, "address": f"http://192.168.100.14:{self.server.server_port}", "downloads": DOWNLOADS, "settings": SETTINGS, "catch": CATCH, "torbox": TORBOX, "update": update_state(), "support": SUPPORT, "pkg_active": any(i["state"] in ("waiting", "installing") for i in INSTALLS), "job": JOB and {k: v for k, v in JOB.items() if k != "paths"}})
             if u.path == "/api/log":
                 text = "\n".join(LOG) + "\n"
                 return self.send(200, text, "text/plain", {"X-Log-Offset": str(len(text))})
@@ -259,7 +276,7 @@ class H(BaseHTTPRequestHandler):
             if u.path == "/api/console/icon":
                 return self.send(200, ICON.read_bytes(), "image/png")
             if u.path == "/api/pkg":
-                return self.send(200, {"installs": INSTALLS, "free": PKG_FREE, "margin": 512 * 1024 ** 2, "scanning": False, "scanned": SCANNED, "found": FOUND if SCANNED else []})
+                return self.send(200, {"installs": [dict(i, starts_in=starts_in(i)) for i in INSTALLS], "free": PKG_FREE, "margin": 512 * 1024 ** 2, "scanning": False, "scanned": SCANNED, "found": FOUND if SCANNED else []})
             if u.path == "/api/fs/roots":
                 return self.send(200, {"roots": roots()})
             if u.path == "/api/fs/list":
@@ -393,6 +410,10 @@ class H(BaseHTTPRequestHandler):
                     return self.send(409, {"ok": False, "error": "this file is not a package the PS5 can install"})
                 return self.send(200, dict(known, free=PKG_FREE, margin=512 * 1024 ** 2))
             if u.path == "/api/pkg/install":
+                held = next((i for i in INSTALLS if i["path"] == b["path"] and starts_in(i) > 0), None)
+                if held:
+                    held.update(hold=0, delete_after=b.get("delete_after", False))
+                    return self.send(200, {"ok": True})
                 known = next((f for f in FOUND if f["path"] == b["path"]), None)
                 if not known:
                     return self.send(409, {"ok": False, "error": "this file is not a package the PS5 can install"})
@@ -440,7 +461,7 @@ class H(BaseHTTPRequestHandler):
                 SUPPORT = False
                 return self.send(200, {"ok": True})
             if u.path == "/api/settings":
-                SETTINGS["limit"] = b["limit"]
+                SETTINGS.update({k: v for k, v in b.items() if k in ("limit", "pkg_auto_install", "pkg_auto_delete")})
                 return self.send(200, {"ok": True})
             if u.path == "/api/update":
                 if any(d["state"] in ("running", "queued") for d in DOWNLOADS) or JOB:
