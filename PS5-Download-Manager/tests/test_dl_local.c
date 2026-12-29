@@ -43,6 +43,9 @@ static struct {
     int http_reqs;       /* HTTP requests served */
     long long sent;      /* body bytes sent in total */
     int leaked, right;   /* requests to the other host with the login, and as they should be */
+    int of[10], most[10];     /* connections open on each /twin/<n>/, and the most at once */
+    long long first[10];      /* when it was first asked for */
+    int one_site_file;        /* only one /twin/ at a time: another gets 429, as some file hosts do */
     int loops;           /* requests to /loop-a and /loop-b, which redirect to each other */
 } S = { .lock = PTHREAD_MUTEX_INITIALIZER, .ranges = 1 };
 
@@ -104,6 +107,11 @@ static void *serve_one(void *arg)
             send_all(fd, m, strlen(m));
             break;
         }
+        if (!strncmp(path, "/gone", 5)) {
+            const char *m = "HTTP/1.1 410 Gone\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+            send_all(fd, m, strlen(m));
+            break;
+        }
         if (!strncmp(path, "/away", 5)) {
             int k = snprintf(hdr, sizeof(hdr), "HTTP/1.1 302 Found\r\nLocation: http://localhost:%d/files/leak.bin\r\nContent-Length: 0\r\nConnection: close\r\n\r\n", g_port);
             send_all(fd, hdr, (size_t)k);
@@ -116,7 +124,16 @@ static void *serve_one(void *arg)
             sleep_ms(5);
             pthread_mutex_lock(&S.lock);
         }
-        int seed = S.seed, ranges = S.ranges, slow = S.slow_us, full = S.max_conns && S.open >= S.max_conns;
+        /* /twin/<n>/ has content of its own, so that bytes of one download in the other's file are seen */
+        int twin = !strncmp(path, "/twin/", 6) ? atoi(path + 6) : 0;
+        if (twin > 0 && twin < 10) {
+            if (S.first[twin] == 0) S.first[twin] = now_ms();
+            S.of[twin]++;
+            if (S.of[twin] > S.most[twin]) S.most[twin] = S.of[twin];
+        }
+        int seed = S.seed + twin, ranges = S.ranges, slow = S.slow_us, full = S.max_conns && S.open >= S.max_conns;
+        for (int i = 1; twin && S.one_site_file && i < 10; i++)
+            if (i != twin && S.of[i] > 0) full = 1;
         long long cut = -1;
         if (!full) {
             S.open++;
@@ -130,6 +147,9 @@ static void *serve_one(void *arg)
         if (full) {
             const char *m = "HTTP/1.1 429 Too Many Requests\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
             send_all(fd, m, strlen(m));
+            pthread_mutex_lock(&S.lock);
+            if (twin) S.of[twin]--;
+            pthread_mutex_unlock(&S.lock);
             break;
         }
         if (!strncmp(path, "/loop-", 6)) {
@@ -152,6 +172,8 @@ static void *serve_one(void *arg)
             send_all(fd, hdr, (size_t)n);
             keep = 0;
         } else {
+            char file[32] = "game.bin";
+            if (twin) snprintf(file, sizeof(file), "twin%d.bin", twin);
             const char *type = !strncmp(path, "/script", 7) ? "Content-Type: text/html\r\n" : "";
             long long start = 0, end = FILE_SIZE - 1;
             int partial = 0;
@@ -165,12 +187,12 @@ static void *serve_one(void *arg)
             int n;
             if (partial)
                 n = snprintf(hdr, sizeof(hdr), "HTTP/1.1 206 Partial Content\r\nContent-Range: bytes %lld-%lld/%lld\r\n"
-                             "Content-Length: %lld\r\nETag: \"v%d\"\r\nContent-Disposition: attachment; filename=\"game.bin\"\r\n"
-                             "%sConnection: %s\r\n\r\n", start, end, FILE_SIZE, end - start + 1, seed, type,
+                             "Content-Length: %lld\r\nETag: \"v%d\"\r\nContent-Disposition: attachment; filename=\"%s\"\r\n"
+                             "%sConnection: %s\r\n\r\n", start, end, FILE_SIZE, end - start + 1, seed, file, type,
                              keep ? "keep-alive" : "close");
             else
                 n = snprintf(hdr, sizeof(hdr), "HTTP/1.1 200 OK\r\nContent-Length: %lld\r\nETag: \"v%d\"\r\n"
-                             "Content-Disposition: attachment; filename=\"game.bin\"\r\n%sConnection: %s\r\n\r\n", FILE_SIZE, seed, type,
+                             "Content-Disposition: attachment; filename=\"%s\"\r\n%sConnection: %s\r\n\r\n", FILE_SIZE, seed, file, type,
                              keep ? "keep-alive" : "close");
             send_all(fd, hdr, (size_t)n);
             if (!strncmp(path, "/lag.bin", 8) && start == 0 && end > 0) sleep_ms(750);
@@ -201,6 +223,7 @@ static void *serve_one(void *arg)
         }
         pthread_mutex_lock(&S.lock);
         S.open--;
+        if (twin) S.of[twin]--;
         pthread_mutex_unlock(&S.lock);
         if (!keep) break;
     }
@@ -243,6 +266,8 @@ typedef struct {
     long long done, size;
     int conns, auto_conns, accepted, refused, active, found, page, has_page;
     long long expired;
+    int first;
+    char waits[8];
 } view_t;
 
 static view_t view(int id)
@@ -266,6 +291,8 @@ static view_t view(int id)
         v.page = json_bool(item, "page_error", 0);
         v.has_page = json_bool(item, "has_page", 0);
         v.expired = json_num(item, "expired", 0);
+        v.first = json_bool(item, "first", 0);
+        json_str(item, "waits", v.waits, sizeof(v.waits));
         v.conns = (int)json_num(item, "conns", 0);
         v.auto_conns = json_bool(item, "auto_conns", 0);
         v.accepted = (int)json_num(item, "accepted", 0);
@@ -336,6 +363,9 @@ static void server(int ranges, int max_conns, int cuts, int slow_us)
     S.cut_after = 300 * 1024;
     S.slow_us = slow_us;
     S.sent = 0;
+    S.one_site_file = 0;
+    memset(S.most, 0, sizeof(S.most));
+    memset(S.first, 0, sizeof(S.first));
     pthread_mutex_unlock(&S.lock);
 }
 
@@ -644,15 +674,17 @@ static void test_dl_page_link_just_given_is_opened_once(void)
     char url[128], err[192];
     dl_set_page_opener(note_open);
     server(1, 0, 0, 4000);
-    int busy = add("/files/game.bin", 4);
+    int busy = add("/files/game.bin", 4), busy2 = add("/twin/1/x", 4);
     wait_for(busy, FILE_SIZE / 10);
+    wait_for(busy2, 1);
     /* act */
     int id = add("/page", 4);
     view_t v = wait_for(id, 0);
     /* assert */
-    check(!strcmp(v.state, "failed") && v.page && opened_times(1) && g_opened == id, "open: a page is opened though another download runs");
-    check(!strcmp(view(busy).state, "running"), "open: which goes on");
+    check(!strcmp(v.state, "failed") && v.page && opened_times(1) && g_opened == id, "open: a page is opened though every place is taken");
+    check(!strcmp(view(busy).state, "running") && !strcmp(view(busy2).state, "running"), "open: which goes on");
     dl_remove(busy);
+    dl_remove(busy2);
     for (int i = 0; i < 200 && exists_in_dl("game.bin.part"); i++) sleep_ms(50);
     snprintf(url, sizeof(url), "http://127.0.0.1:%d/page?found", g_port);
     dl_set_url(id, url, NULL, 0, err, sizeof(err));
@@ -1169,7 +1201,341 @@ static void test_dl_in_order_head_hedge_rescues_slow_chunk(void)
     remove_file("game.bin");
 }
 
-int main(void)
+/* ---- two at once ---- */
+
+/* The most connections /twin/<n>/ has had at once since server() */
+static int most(int n)
+{
+    pthread_mutex_lock(&S.lock);
+    int v = S.most[n];
+    pthread_mutex_unlock(&S.lock);
+    return v;
+}
+
+static int open_now(int n)
+{
+    pthread_mutex_lock(&S.lock);
+    int v = S.of[n];
+    pthread_mutex_unlock(&S.lock);
+    return v;
+}
+
+/* Waits up to 8 s for /twin/<n>/ to have at least that many connections. A download only shows progress after its
+ * first 1 MiB on disk, which is late for a file this small. */
+static void wait_open(int n, int count)
+{
+    for (int i = 0; i < 800 && open_now(n) < count; i++) sleep_ms(10);
+}
+
+/* Waits up to 8 s for the download to be in state, first or not, with that many connections (0 for any) */
+static view_t wait_place(int id, const char *state, int first, int conns)
+{
+    view_t v = view(id);
+    for (int i = 0; i < 800 && (strcmp(v.state, state) || v.first != first || (conns && v.conns != conns)); i++) {
+        sleep_ms(10);
+        v = view(id);
+    }
+    return v;
+}
+
+static int is_at(view_t v, const char *state, int first, int conns)
+{
+    return !strcmp(v.state, state) && v.first == first && (!conns || v.conns == conns);
+}
+
+/* Both end, and each file has its own bytes. Both leave the list. */
+static void finish_twins(const char *what, int a, int b)
+{
+    char msg[160];
+    server(1, 0, 0, 0);
+    view_t va = wait_for(a, 0), vb = wait_for(b, 0);
+    snprintf(msg, sizeof(msg), "%s: both end (%s, %s)", what, va.state, vb.state);
+    check(!strcmp(va.state, "done") && !strcmp(vb.state, "done"), msg);
+    snprintf(msg, sizeof(msg), "%s: each file has its own bytes", what);
+    check(file_matches("twin1.bin", 1) && file_matches("twin2.bin", 2), msg);
+    dl_remove(a);
+    dl_remove(b);
+    remove_file("twin1.bin");
+    remove_file("twin2.bin");
+}
+
+static void test_dl_two_at_once_files_match_and_first_has_its_connections(void)
+{
+    /* arrange */
+    server(1, 0, 0, 16000);
+    int a = add("/twin/1/x", 8);
+    wait_open(1, 8);
+    /* act */
+    int b = add("/twin/2/x", 8);
+    wait_open(2, 2);
+    sleep_ms(300);
+    /* assert */
+    view_t va = view(a), vb = view(b);
+    check(is_at(va, "running", 1, 8) && is_at(vb, "running", 0, 2), "two: both run, the first with all its connections");
+    check(most(1) >= 8 && most(2) <= 3, "two: the server sees 8 connections and 2");
+    wait_for(a, 0);
+    check(is_at(wait_place(b, "running", 1, 8), "running", 1, 8), "two: the other gets all of its own when the first ends");
+    finish_twins("two", a, b);
+}
+
+static void test_dl_two_in_order_files_match(void)
+{
+    setenv("PS5DM_IN_ORDER", "1", 1);
+    setenv("PS5DM_CHUNK", "65536", 1);
+    server(1, 0, 0, 4000);
+    int a = add("/twin/1/x", 32), b = add("/twin/2/x", 32);
+    wait_for(b, 200 * 1024);
+    check(is_at(view(a), "running", 1, 32) && is_at(view(b), "running", 0, 4), "two in order: both are written");
+    finish_twins("two in order", a, b);
+    unsetenv("PS5DM_CHUNK");
+    unsetenv("PS5DM_IN_ORDER");
+}
+
+static void test_dl_three_links_third_waits(void)
+{
+    server(1, 0, 0, 16000);
+    int a = add("/twin/1/x", 4), b = add("/twin/2/x", 4), c = add("/twin/3/x", 4);
+    wait_open(2, 2);
+    sleep_ms(600);
+    view_t v = view(c);
+    check(!strcmp(v.state, "queued") && !v.waits[0] && !strcmp(view(b).state, "running"), "three: the third waits for a place");
+    dl_remove(a);
+    wait_place(c, "running", 0, 0);
+    check(!strcmp(view(c).state, "running") && view(b).first, "three: it takes the place of one that leaves, not its rank");
+    dl_remove(b);
+    server(1, 0, 0, 0);
+    wait_for(c, 0);
+    check(file_matches("twin3.bin", 3), "three: its file matches");
+    dl_remove(c);
+    remove_file("twin3.bin");
+}
+
+static void test_dl_first_makes_room_and_the_other_goes_on(void)
+{
+    /* arrange */
+    server(1, 0, 0, 16000);
+    int a = add("/twin/1/x", 8), b = add("/twin/2/x", 8);
+    wait_for(b, 100 * 1024);  /* the first 1 MiB of one of its connections */
+    int c = add("/twin/3/x", 8);
+    sleep_ms(300);
+    /* act */
+    int ok = dl_first(c);
+    /* assert */
+    view_t vc = wait_place(c, "running", 1, 8), vb = view(b), va = wait_place(a, "running", 0, 2);
+    check(ok && is_at(vc, "running", 1, 8), "room: the chosen one runs, and first");
+    check(!strcmp(vb.state, "queued") && vb.done > 0, "room: the last to start is back in the queue with what it had");
+    check(is_at(va, "running", 0, 2), "room: the one that was first makes way");
+    check(!dl_first(9999), "room: no such download");
+    server(1, 0, 0, 0);
+    wait_for(c, 0);
+    check(file_matches("twin3.bin", 3), "room: its file matches");
+    dl_remove(c);
+    remove_file("twin3.bin");
+    finish_twins("room", a, b);
+}
+
+/* Each of the two has conns connections when it is the first, and side when it is not */
+static void swap_places(const char *what, int conns, int side)
+{
+    char msg[160];
+    server(1, 0, 0, 16000);
+    int a = add("/twin/1/x", conns), b = add("/twin/2/x", conns);
+    wait_open(1, conns);
+    wait_open(2, side);
+    dl_first(b);
+    view_t vb = wait_place(b, "running", 1, conns), va = wait_place(a, "running", 0, side);
+    for (int i = 0; i < 500 && (open_now(1) > side || open_now(2) < conns); i++) sleep_ms(10);
+    int left = open_now(1), taken = open_now(2);
+    snprintf(msg, sizeof(msg), "%s: the chosen one gets its connections", what);
+    check(is_at(vb, "running", 1, conns) && taken >= conns, msg);
+    snprintf(msg, sizeof(msg), "%s: the other keeps %d (%d open)", what, side, left);
+    check(is_at(va, "running", 0, side) && left <= side && left > 0, msg);
+    finish_twins(what, a, b);
+}
+
+static void test_dl_first_while_both_run_swaps_the_places(void)
+{
+    swap_places("swap", 8, 2);
+    setenv("PS5DM_IN_ORDER", "1", 1);
+    setenv("PS5DM_CHUNK", "65536", 1);
+    swap_places("swap in order", 32, 4);
+    unsetenv("PS5DM_CHUNK");
+    unsetenv("PS5DM_IN_ORDER");
+}
+
+static void test_dl_pause_and_cancel_one_leave_the_other_running(void)
+{
+    server(1, 0, 0, 16000);
+    int a = add("/twin/1/x", 8), b = add("/twin/2/x", 8);
+    wait_open(2, 2);
+    dl_pause(a);
+    wait_state(a, "paused");
+    check(is_at(wait_place(b, "running", 1, 8), "running", 1, 8) && !strcmp(view(a).state, "paused"), "one paused: the other comes first");
+    dl_resume(a);
+    dl_pause(a);
+    dl_resume(a);
+    check(is_at(wait_place(a, "running", 0, 2), "running", 0, 2), "one paused: it comes back behind");
+    dl_remove(b);
+    for (int i = 0; i < 800 && (view(b).found || exists_in_dl("twin2.bin.part")); i++) sleep_ms(10);
+    check(!view(b).found && !exists_in_dl("twin2.bin.part") && !strcmp(view(a).state, "running"), "one cancelled: only its files go");
+    b = add("/twin/2/x", 8);
+    finish_twins("one paused, one cancelled", a, b);
+}
+
+static void test_dl_restart_with_two_running_goes_on_with_both(void)
+{
+    server(1, 0, 0, 16000);
+    int a = add("/twin/1/x", 8), b = add("/twin/2/x", 8);
+    wait_for(b, 200 * 1024);
+    dl_first(b);
+    wait_place(b, "running", 1, 8);
+    long long da = view(a).done, db = view(b).done;
+    dl_stop();
+    check(!strcmp(view(a).state, "queued") && !strcmp(view(b).state, "queued"), "restart: both are kept in the queue");
+    dl_init(g_state);
+    view_t vb = wait_place(b, "running", 1, 8), va = wait_place(a, "running", 0, 2);
+    check(is_at(va, "running", 0, 2) && is_at(vb, "running", 1, 8), "restart: both run, the chosen one still first");
+    check(va.done >= da && vb.done >= db, "restart: from where they were");
+    finish_twins("restart", a, b);
+}
+
+static void test_dl_site_with_one_at_a_time_second_waits(void)
+{
+    /* arrange */
+    server(1, 0, 0, 16000);
+    S.one_site_file = 1;
+    int a = add("/twin/1/x", 8);
+    wait_open(1, 8);
+    /* act */
+    int b = add("/twin/2/x", 8);
+    view_t v = view(b);
+    for (int i = 0; i < 800 && strcmp(v.waits, "site"); i++) {
+        sleep_ms(10);
+        v = view(b);
+    }
+    /* assert */
+    sleep_ms(700);
+    check(!strcmp(view(b).state, "queued") && !strcmp(view(b).waits, "site"), "one at a time: the second waits, and says why");
+    check(is_at(view(a), "running", 1, 8), "one at a time: the first goes on with all its connections");
+    /* act: the user wants the second first */
+    dl_first(b);
+    v = wait_place(b, "running", 1, 8);
+    check(is_at(v, "running", 1, 8) && !strcmp(view(a).state, "queued"), "one at a time: chosen, it takes the turn");
+    sleep_ms(700);
+    check(!strcmp(view(a).waits, "site") && !strcmp(view(b).state, "running"), "one at a time: and the first waits for it");
+    pthread_mutex_lock(&S.lock);
+    S.slow_us = 0;
+    pthread_mutex_unlock(&S.lock);
+    wait_for(b, 0);
+    wait_for(a, 0);
+    finish_twins("one at a time", a, b);
+}
+
+static void test_dl_gone_link_beside_another_fails_at_once(void)
+{
+    server(1, 0, 0, 16000);
+    int a = add("/twin/1/x", 4);
+    wait_open(1, 4);
+    int b = add("/gone", 4), c = add("/needs?X-Amz-Date=20200101T000000Z&X-Amz-Expires=60", 4);
+    view_t vb = wait_for(b, 0), vc = wait_for(c, 0);
+    check(!strcmp(vb.state, "failed") && !strcmp(vc.state, "failed") && vc.expired > 0, "gone: told at once, not after the other ends");
+    check(!strcmp(view(a).state, "running"), "gone: which goes on");
+    dl_remove(b);
+    dl_remove(c);
+    b = add("/twin/2/x", 4);
+    finish_twins("gone", a, b);
+}
+
+static void test_dl_two_that_do_not_fit_together_second_waits(void)
+{
+    char room[32];
+    snprintf(room, sizeof(room), "%lld", FILE_SIZE + FILE_SIZE / 2 + 16LL * 1024 * 1024);
+    setenv("PS5DM_FREE", room, 1);
+    server(1, 0, 0, 16000);
+    int a = add("/twin/1/x", 8);
+    wait_open(1, 8);
+    int b = add("/twin/2/x", 8);
+    view_t v = view(b);
+    for (int i = 0; i < 300 && strcmp(v.waits, "space"); i++) {
+        sleep_ms(10);
+        v = view(b);
+    }
+    check(!strcmp(v.state, "queued") && !strcmp(v.waits, "space") && view(a).first, "no room for both: the second waits, and says why");
+    finish_twins("no room for both", a, b);
+    unsetenv("PS5DM_FREE");
+}
+
+static void test_dl_auto_second_is_tuned_only_when_it_comes_first(void)
+{
+    setenv("PS5DM_AUTO_MS", "300", 1);
+    server(1, 0, 0, 8000);
+    int a = add("/twin/1/x", DL_CONNS_AUTO);
+    wait_open(1, 8);
+    int b = add("/twin/2/x", DL_CONNS_AUTO);
+    wait_open(2, 2);
+    int top = 0;
+    for (int i = 0; i < 1000 && !strcmp(view(a).state, "running"); i++) {
+        view_t v = view(b);
+        if (!v.first && v.conns > top) top = v.conns;
+        sleep_ms(10);
+    }
+    check(top >= 2 && top <= 4, "auto: the second keeps to a few connections");
+    view_t v = view(b);
+    for (int i = 0; i < 500 && v.conns < 8 && strcmp(v.state, "done"); i++) {
+        sleep_ms(10);
+        v = view(b);
+    }
+    check(v.conns >= 8 && v.auto_conns, "auto: it is tuned once it comes first");
+    finish_twins("auto", a, b);
+    unsetenv("PS5DM_AUTO_MS");
+}
+
+static void (*const tests[])(void) = {
+    test_dl_ranges_eight_connections_file_matches,
+    test_dl_no_ranges_one_connection_file_matches,
+    test_dl_server_limits_connections_goes_on_with_accepted,
+    test_dl_cut_connections_retry_file_matches,
+    test_dl_in_order_drive_file_never_runs_ahead,
+    test_dl_in_order_more_chunks_than_slots_keeps_every_connection,
+    test_dl_in_order_drive_refused_and_cut_connections_file_matches,
+    test_dl_window_delayed_head_bounds_read_ahead,
+    test_dl_auto_in_order_starts_at_eight_and_scales_up,
+    test_dl_auto_full_drive_speed_keeps_the_connections,
+    test_dl_auto_server_limit_scales_down_and_caps,
+    test_dl_auto_manual_option_stays_fixed,
+    test_dl_auto_pause_restart_resume_keeps_mode,
+    test_dl_auto_torbox_url_capped_at_four,
+    test_dl_in_order_keep_alive_reuses_sockets,
+    test_dl_in_order_head_hedge_rescues_slow_chunk,
+    test_dl_redirect_followed_file_matches,
+    test_http_get_redirect_loop_stops_at_first_return,
+    test_dl_pause_restart_resume_keeps_what_was_done,
+    test_dl_file_changed_on_server_preserves_progress,
+    test_dl_in_order_restart_keeps_recycled_chunks,
+    test_dl_short_partial_file_blocks_resume,
+    test_dl_cancel_deletes_temporary_files,
+    test_history_move_delete_cancel_follow_the_file,
+    test_dl_page_link_refused_keeps_part,
+    test_dl_page_link_just_given_is_opened_once,
+    test_dl_expired_link_is_told_and_renewed,
+    test_dl_power_off_while_running_resumes_same_name,
+    test_dl_speed_limit_holds_and_comes_off,
+    test_dl_headers_go_to_own_host_only,
+    test_dl_add_outside_roots_refused,
+    test_dl_two_at_once_files_match_and_first_has_its_connections,
+    test_dl_two_in_order_files_match,
+    test_dl_three_links_third_waits,
+    test_dl_first_makes_room_and_the_other_goes_on,
+    test_dl_first_while_both_run_swaps_the_places,
+    test_dl_pause_and_cancel_one_leave_the_other_running,
+    test_dl_restart_with_two_running_goes_on_with_both,
+    test_dl_site_with_one_at_a_time_second_waits,
+    test_dl_gone_link_beside_another_fails_at_once,
+    test_dl_two_that_do_not_fit_together_second_waits,
+    test_dl_auto_second_is_tuned_only_when_it_comes_first,
+};
+
+int main(int argc, char **argv)
 {
     char tmpl[] = "/tmp/ps5dm_dl_XXXXXX";
     if (!mkdtemp(tmpl)) return 1;
@@ -1191,37 +1557,10 @@ int main(void)
         return 1;
     }
 
-    test_dl_ranges_eight_connections_file_matches();
-    test_dl_no_ranges_one_connection_file_matches();
-    test_dl_server_limits_connections_goes_on_with_accepted();
-    test_dl_cut_connections_retry_file_matches();
-    test_dl_in_order_drive_file_never_runs_ahead();
-    test_dl_in_order_more_chunks_than_slots_keeps_every_connection();
-    test_dl_in_order_drive_refused_and_cut_connections_file_matches();
-    test_dl_window_delayed_head_bounds_read_ahead();
-    test_dl_auto_in_order_starts_at_eight_and_scales_up();
-    test_dl_auto_full_drive_speed_keeps_the_connections();
-    test_dl_auto_server_limit_scales_down_and_caps();
-    test_dl_auto_manual_option_stays_fixed();
-    test_dl_auto_pause_restart_resume_keeps_mode();
-    test_dl_auto_torbox_url_capped_at_four();
-    test_dl_in_order_keep_alive_reuses_sockets();
-    test_dl_in_order_head_hedge_rescues_slow_chunk();
-    test_dl_redirect_followed_file_matches();
-    test_http_get_redirect_loop_stops_at_first_return();
-    test_dl_pause_restart_resume_keeps_what_was_done();
-    test_dl_file_changed_on_server_preserves_progress();
-    test_dl_in_order_restart_keeps_recycled_chunks();
-    test_dl_short_partial_file_blocks_resume();
-    test_dl_cancel_deletes_temporary_files();
-    test_history_move_delete_cancel_follow_the_file();
-    test_dl_page_link_refused_keeps_part();
-    test_dl_page_link_just_given_is_opened_once();
-    test_dl_expired_link_is_told_and_renewed();
-    test_dl_power_off_while_running_resumes_same_name();
-    test_dl_speed_limit_holds_and_comes_off();
-    test_dl_headers_go_to_own_host_only();
-    test_dl_add_outside_roots_refused();
+    /* "test_dl_local 2 4" runs the second quarter of them */
+    int part = argc > 2 ? atoi(argv[1]) - 1 : 0, parts = argc > 2 ? atoi(argv[2]) : 1;
+    for (int i = 0; i < (int)(sizeof(tests) / sizeof(tests[0])); i++)
+        if (i % parts == part) tests[i]();
     dl_stop();
 
     char cmd[400];

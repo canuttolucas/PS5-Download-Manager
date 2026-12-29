@@ -51,6 +51,7 @@ DOWNLOADS = [
      "avg": 0, "eta": -1, "conns": 8, "active": 0, "accepted": 0, "refused": 0, "ranges": False, "insecure": False,
      "cert_error": False, "page_error": True, "error": "the link opens a web page, not a file"},
 ]
+FIRST = 0  # the download that comes first
 JOB = None
 
 
@@ -101,15 +102,20 @@ LOG = [f"[12:00:00.000] main | PS5 Download Manager {VERSION} (mock)"]
 
 
 def tick():
+    running = [d for d in DOWNLOADS if d["state"] == "running"]
+    lead = next((d for d in running if d["id"] == FIRST), running[0] if running else None)
     for d in DOWNLOADS:
+        d["first"] = d is lead
+        d.setdefault("waits", "")
         if d["state"] == "running":
-            d["speed"] = 30 * 1024 * 1024 if d["active"] >= 4 else 9 * 1024 * 1024
+            d["active"] = 4 if d is lead else 1
+            d["speed"] = (30 if d is lead else 4) * 1024 * 1024
             d["done"] = min(d["size"], d["done"] + d["speed"] // 2) if d["size"] > 0 else d["done"]
             d["avg"] = d["speed"] * 0.9
             d["eta"] = int((d["size"] - d["done"]) / d["speed"]) if d["size"] > 0 else -1
             if d["size"] > 0 and d["done"] >= d["size"]:
                 d["state"] = "done"
-        if d["state"] == "queued" and not any(x["state"] == "running" for x in DOWNLOADS):
+        if d["state"] == "queued" and sum(x["state"] == "running" for x in DOWNLOADS) < 2 and (d["id"] == FIRST or not any(x["id"] == FIRST and x["state"] == "queued" for x in DOWNLOADS)):
             d["state"] = "running"
             d["size"] = d["size"] if d["size"] > 0 else 2 * GB
             d["name"] = d["name"] or "file.bin"
@@ -303,7 +309,7 @@ class H(BaseHTTPRequestHandler):
         self.send(200, {"ok": True})
 
     def do_POST(self):
-        global NEXT_ID, JOB, SCANNED, CATCH, SAVED_NEXT, UPDATE_AT, SUPPORT
+        global FIRST, NEXT_ID, JOB, SCANNED, CATCH, SAVED_NEXT, UPDATE_AT, SUPPORT
         u = urlparse(self.path)
         b = self.body()
         with LOCK:
@@ -346,6 +352,11 @@ class H(BaseHTTPRequestHandler):
                 act = parts[4]
                 if act == "pause":
                     d["state"], d["speed"], d["active"] = "paused", 0, 0
+                elif act == "first":
+                    FIRST = d["id"]
+                    out = [x for x in DOWNLOADS if x["state"] == "running"]
+                    if d["state"] == "queued" and len(out) > 1:
+                        out[-1]["state"], out[-1]["speed"], out[-1]["active"] = "queued", 0, 0
                 elif act in ("resume", "retry", "url"):
                     d["state"], d["error"], d["cert_error"], d["active"] = "queued", "", False, 4
                 return self.send(200, {"ok": True})

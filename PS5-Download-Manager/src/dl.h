@@ -27,6 +27,10 @@ int dl_pause(int id);
 /* Queues a paused download again. Returns 1 on success. */
 int dl_resume(int id);
 
+/* Makes a running or queued download come first: it has all its connections, and starts now if it was waiting.
+ * Returns 1 on success. */
+int dl_first(int id);
+
 /* Queues a failed (or paused) download again; insecure 0/1 changes its certificate check, -1 keeps it. */
 int dl_retry(int id, int insecure);
 

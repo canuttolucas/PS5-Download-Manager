@@ -22,7 +22,7 @@ Downloads:
 
 - Up to 64 connections per file, 32 by default. If the server takes fewer, the download goes on with the ones it accepts.
 - Pause, resume (also after a restart of the payload), retry, and a new link for a download whose link expired. The page says when a signed link expired, and opens the page it came from again to get a new one. If the server no longer supports resume or the file has changed, the partial file is kept. Check the drive and retry with a link to the original file. Cancelling deletes what was downloaded.
-- A queue: more links can be added while one downloads.
+- Two downloads at once: the first has all its connections, and the second takes a small part of the line. Press Download first to put another one in front, even one that is waiting. More links wait in a queue.
 - Saves to the console or straight to an external drive, with favourite folders and a speed limit.
 - A history of finished and cancelled downloads, where each file can be extracted, moved or deleted. The list can be cleared, and the files stay.
 - A Saved tab for links to download later, each with a description. Save one there or with "Save for later" beside Download; the list stays on the console.

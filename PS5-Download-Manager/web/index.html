@@ -265,6 +265,7 @@ body.has-job .upd-toast { transform: translate(-50%, 60px); }
   box-shadow: 0 0 8px var(--ps-cyan); animation: hz-blink 1.4s ease-in-out infinite;
 }
 @keyframes hz-blink { 0%, 100% { opacity: 1; } 50% { opacity: .35; } }
+.badge.first { color: var(--bg-deep); background: var(--ps-cyan); border-color: var(--ps-cyan); }
 .badge.done { color: #6ee7b7; background: rgba(52, 211, 153, .16); border-color: rgba(52, 211, 153, .35); }
 .badge.failed, .badge.deleted, .badge.cancelled { color: #fca5a5; background: rgba(248, 113, 113, .15); border-color: rgba(248, 113, 113, .35); }
 .badge.paused, .badge.missing, .badge.unknown, .badge.waiting { color: #fde68a; background: rgba(251, 191, 36, .14); border-color: rgba(251, 191, 36, .35); }
@@ -928,6 +929,8 @@ const I18N = {
     folder: "Save to", choose: "Choose", connections: "Connections",
     download: "Download", downloads: "Downloads", no_downloads: "No downloads yet. Paste a link above.",
     need_url: "Paste a link first.", need_folder: "Choose a folder first.", added: "Added to the list.",
+    first: "Download first", first_badge: "priority", waits_site: "This site sends one file at a time: it starts when the other download ends.",
+    waits_space: "There isn't room for both: it starts when the other download ends, if it fits.",
     st_queued: "queued", st_running: "downloading", st_paused: "paused", st_done: "done", st_failed: "failed", st_page: "page open on the TV",
     of: "{done} of {size}", unknown_size: "{done} (size unknown)",
     speed: "Speed", average: "Average", left: "Time left", conns: "Connections",
@@ -1051,6 +1054,8 @@ const I18N = {
     folder: "Salvar em", choose: "Escolher", connections: "Conexões",
     download: "Baixar", downloads: "Downloads", no_downloads: "Nenhum download ainda. Cole um link acima.",
     need_url: "Cole um link primeiro.", need_folder: "Escolha uma pasta primeiro.", added: "Adicionado à lista.",
+    first: "Baixar primeiro", first_badge: "prioridade", waits_site: "Este site envia um arquivo por vez: começa quando o outro download terminar.",
+    waits_space: "Não há espaço para os dois: começa quando o outro download terminar, se couber.",
     st_queued: "na fila", st_running: "baixando", st_paused: "pausado", st_done: "concluído", st_failed: "falhou", st_page: "página aberta na TV",
     of: "{done} de {size}", unknown_size: "{done} (tamanho desconhecido)",
     speed: "Velocidade", average: "Média", left: "Falta", conns: "Conexões",
@@ -1174,6 +1179,8 @@ const I18N = {
     folder: "Guardar en", choose: "Elegir", connections: "Conexiones",
     download: "Descargar", downloads: "Descargas", no_downloads: "Aún no hay descargas. Pega un enlace arriba.",
     need_url: "Pega un enlace primero.", need_folder: "Elige una carpeta primero.", added: "Añadido a la lista.",
+    first: "Descargar primero", first_badge: "prioridad", waits_site: "Este sitio envía un archivo a la vez: empieza cuando termine la otra descarga.",
+    waits_space: "No hay espacio para las dos: empieza cuando termine la otra descarga, si cabe.",
     st_queued: "en cola", st_running: "descargando", st_paused: "en pausa", st_done: "terminado", st_failed: "falló", st_page: "página abierta en la TV",
     of: "{done} de {size}", unknown_size: "{done} (tamaño desconocido)",
     speed: "Velocidad", average: "Media", left: "Tiempo restante", conns: "Conexiones",
@@ -1298,6 +1305,8 @@ const I18N = {
     folder: "Enregistrer dans", choose: "Choisir", connections: "Connexions",
     download: "Télécharger", downloads: "Téléchargements", no_downloads: "Aucun téléchargement pour l'instant. Collez un lien ci-dessus.",
     need_url: "Collez d'abord un lien.", need_folder: "Choisissez d'abord un dossier.", added: "Ajouté à la liste.",
+    first: "Télécharger en premier", first_badge: "priorité", waits_site: "Ce site envoie un fichier à la fois : il démarre quand l'autre téléchargement se termine.",
+    waits_space: "Il n'y a pas la place pour les deux : il démarre quand l'autre téléchargement se termine, s'il rentre.",
     st_queued: "en attente", st_running: "en cours", st_paused: "en pause", st_done: "terminé", st_failed: "échec", st_page: "page ouverte sur la TV",
     of: "{done} sur {size}", unknown_size: "{done} (taille inconnue)",
     speed: "Vitesse", average: "Moyenne", left: "Temps restant", conns: "Connexions",
@@ -1423,6 +1432,8 @@ const I18N = {
     folder: "Speichern in", choose: "Wählen", connections: "Verbindungen",
     download: "Herunterladen", downloads: "Downloads", no_downloads: "Noch keine Downloads. Füge oben einen Link ein.",
     need_url: "Füge zuerst einen Link ein.", need_folder: "Wähle zuerst einen Ordner.", added: "Zur Liste hinzugefügt.",
+    first: "Zuerst laden", first_badge: "Vorrang", waits_site: "Diese Seite sendet nur eine Datei auf einmal: Er startet, wenn der andere Download endet.",
+    waits_space: "Für beide reicht der Platz nicht: Er startet, wenn der andere Download endet, falls er passt.",
     st_queued: "wartet", st_running: "lädt", st_paused: "pausiert", st_done: "fertig", st_failed: "fehlgeschlagen", st_page: "Seite auf dem TV geöffnet",
     of: "{done} von {size}", unknown_size: "{done} (Größe unbekannt)",
     speed: "Geschwindigkeit", average: "Durchschnitt", left: "Restzeit", conns: "Verbindungen",
@@ -1548,6 +1559,8 @@ const I18N = {
     folder: "Сохранить в", choose: "Выбрать", connections: "Соединения",
     download: "Скачать", downloads: "Загрузки", no_downloads: "Загрузок пока нет. Вставьте ссылку выше.",
     need_url: "Сначала вставьте ссылку.", need_folder: "Сначала выберите папку.", added: "Добавлено в список.",
+    first: "Скачать первым", first_badge: "приоритет", waits_site: "Этот сайт отдаёт по одному файлу: загрузка начнётся, когда закончится другая.",
+    waits_space: "Места на обе не хватает: загрузка начнётся, когда закончится другая, если поместится.",
     st_queued: "в очереди", st_running: "загружается", st_paused: "на паузе", st_done: "готово", st_failed: "ошибка", st_page: "страница открыта на ТВ",
     of: "{done} из {size}", unknown_size: "{done} (размер неизвестен)",
     speed: "Скорость", average: "Средняя", left: "Осталось", conns: "Соединения",
@@ -1671,6 +1684,8 @@ const I18N = {
     folder: "保存先", choose: "選択", connections: "接続数",
     download: "ダウンロード", downloads: "ダウンロード", no_downloads: "ダウンロードはまだありません。上にリンクを貼り付けてください。",
     need_url: "先にリンクを貼り付けてください。", need_folder: "先にフォルダーを選んでください。", added: "リストに追加しました。",
+    first: "先にダウンロード", first_badge: "優先", waits_site: "このサイトは一度に 1 ファイルしか送りません。もう一方のダウンロードが終わると始まります。",
+    waits_space: "両方を入れる空きがありません。もう一方が終わったとき、入れば始まります。",
     st_queued: "待機中", st_running: "ダウンロード中", st_paused: "一時停止", st_done: "完了", st_failed: "失敗", st_page: "TVでページを表示中",
     of: "{done} / {size}", unknown_size: "{done}（サイズ不明）",
     speed: "速度", average: "平均", left: "残り時間", conns: "接続数",
@@ -2656,7 +2671,9 @@ function progressBar(status, pct) {
 function renderDownloads() {
   const list = el("div");
   const items = state && state.downloads ? state.downloads.filter(function (d) { return d.state !== "done"; }).reverse() : [];
-  const live = $("live-strip"), active = items.find(function (d) { return d.state === "running"; });
+  const live = $("live-strip"), running = items.filter(function (d) { return d.state === "running"; });
+  const active = running.find(function (d) { return d.first; }) || running[0];
+  const several = items.filter(function (d) { return d.state === "running" || d.state === "queued"; }).length > 1;
   live.hidden = !active;
   live.textContent = "";
   if (active) {
@@ -2676,6 +2693,7 @@ function renderDownloads() {
     const title = el("div", "name", d.name || d.host);
     const page = d.state === "failed" && pageOpen(d.id);
     title.appendChild(el("span", "badge " + (page ? "running" : d.state), t(page ? "st_page" : "st_" + d.state)));
+    if (several && d.first) title.appendChild(el("span", "badge first", t("first_badge")));
     box.appendChild(title);
     const pct = d.size > 0 ? Math.min(100, d.done * 100 / d.size) : 0;
     box.appendChild(progressBar(page ? "running" : d.state, pct));
@@ -2698,8 +2716,10 @@ function renderDownloads() {
     stats.appendChild(stat(t("saved_in"), placeText(d.dir)));
     box.appendChild(stats);
     if (d.state === "failed" && d.error && !page) { if (d.page_error) box.appendChild(el("p", "msg bad", t("page_error"))); else if (d.expired) box.appendChild(el("p", "msg bad", t("link_expired", { date: fmtDate(d.expired) }))); else errBox(box, d.error); }
+    if (d.waits) box.appendChild(el("p", "hint", t("waits_" + d.waits)));
     const a = el("div", "actions");
     const id = d.id;
+    if (several && !d.first && (d.state === "running" || d.state === "queued")) a.appendChild(actionBtn(t("first"), function () { act(function () { return api("POST", "/api/downloads/" + id + "/first"); }); }, "primary"));
     if (d.state === "running" || d.state === "queued") a.appendChild(actionBtn(t("pause"), function () { act(function () { return api("POST", "/api/downloads/" + id + "/pause"); }); }));
     if (d.state === "paused") a.appendChild(actionBtn(t("resume"), function () { act(function () { return api("POST", "/api/downloads/" + id + "/resume"); }); }, "primary"));
     if (d.state === "failed" && d.page_error && !page) a.appendChild(actionBtn(t("open_page"), function () { openPage(id); }, "primary"));

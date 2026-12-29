@@ -340,6 +340,8 @@ static void api_downloads(int fd, const char *method, const char *rest, const ch
         respond_result(fd, dl_pause(id), NULL);
     } else if (!strcmp(action, "/resume")) {
         respond_result(fd, dl_resume(id), NULL);
+    } else if (!strcmp(action, "/first")) {
+        respond_result(fd, dl_first(id), NULL);
     } else if (!strcmp(action, "/retry")) {
         respond_result(fd, dl_retry(id, json_get(body, "insecure") ? json_bool(body, "insecure", 0) : -1), NULL);
     } else if (!strcmp(action, "/url")) {

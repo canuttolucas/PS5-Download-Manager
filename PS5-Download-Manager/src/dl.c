@@ -23,7 +23,10 @@
 #include <unistd.h>
 
 #define MAX_DL        64
-#define MAX_RUNS      1                     /* downloads at once */
+#define MAX_RUNS      2                     /* downloads at once: the one that comes first, and one more */
+#define SIDE_SHARE    8                     /* the other has 1 connection for every 8 of the first, */
+#define SIDE_MIN      2                     /* never fewer than this (a window needs 2) */
+#define SIDE_MAX      4                     /* nor more than this */
 #define TURNS         8
 #define MAX_SEG       256                   /* room to split with 64 connections */
 #define MIN_SPLIT     (1024LL * 1024)       /* a split leaves at least this much to each side */
@@ -63,7 +66,7 @@ static const int k_auto_steps[] = { 1, 2, 4, 8, 16, 32, 64 };
 
 enum { ST_QUEUED, ST_RUNNING, ST_PAUSED, ST_DONE, ST_FAILED };
 static const char *const k_state[] = { "queued", "running", "paused", "done", "failed" };
-enum { STOP_NONE, STOP_PAUSE, STOP_CANCEL, STOP_SHUTDOWN, STOP_FATAL };
+enum { STOP_NONE, STOP_PAUSE, STOP_CANCEL, STOP_SHUTDOWN, STOP_YIELD, STOP_FATAL };
 
 typedef struct {
     long long start, pos, end;  /* end is inclusive, -1 while the size is unknown */
@@ -142,6 +145,8 @@ struct dl {
     int page_error;             /* the link gave a web page, not a file */
     int open;                   /* the user just gave this link: if it is a page, it is opened */
     int looked;                 /* a queued link was already looked at */
+    int alone;                  /* its site refused it beside another of its downloads */
+    int no_room;                /* it does not fit beside what the other one still has to write */
     long long size;
     int ranges;
     char etag[128], lastmod[64];
@@ -154,6 +159,9 @@ struct dl {
     long long recv;             /* bytes received, written or not, for the speed */
     /* while it runs */
     run_t *run;
+    long long started;          /* the order they started in */
+    dev_t dev;                  /* its drive, once counted: its space is taken */
+    int counted;
     int active, accepted, refused;
     double speed, avg;
     volatile int stop;
@@ -179,6 +187,8 @@ static int g_dirty;
 static volatile int g_running;
 static pthread_t g_sched;
 static run_t g_run[MAX_RUNS];
+static int g_first;             /* the download the user wants first, 0 for none */
+static long long g_starts;
 static pthread_t g_look;
 static int g_look_busy, g_look_joinable;
 static int (*g_open_page)(int id);
@@ -268,6 +278,77 @@ static void record(const dl_t *d, int done)
     history_add(d->id, d->name[0] ? d->name : host, path, d->size, done);
 }
 
+/* When the link of a download that failed with msg expired, or 0. The console's clock can be wrong, so the server
+ * must have refused the link too. */
+static int answered(const char *msg)
+{
+    const char *e = strstr(msg, " answered HTTP ");
+    return e ? atoi(e + 15) : 0;
+}
+
+static long long expired_at(const dl_t *d, const char *msg)
+{
+    int code = answered(msg);
+    long long at = code == 400 || code == 401 || code == 403 || code == 410 ? http_url_expiry(d->url) : 0;
+    return at > 0 && at <= (long long)time(NULL) ? at : 0;
+}
+
+/* ---------------------------------------------------------------- one comes first */
+
+/* The running download that comes first: the one the user chose, or else the one that started first */
+static dl_t *lead_locked(void)
+{
+    dl_t *lead = NULL;
+    for (int i = 0; i < MAX_RUNS; i++) {
+        dl_t *d = g_run[i].d;
+        if (!d || d->stop) continue;
+        if (d->id == g_first) return d;
+        if (!lead || d->started < lead->started) lead = d;
+    }
+    return lead;
+}
+
+/* How many connections d may have. The first has all of its own, and the other only a few: they share the console's
+ * line, and each connection gets about the same part of it. */
+static int allowed_locked(const dl_t *d)
+{
+    const dl_t *lead = lead_locked();
+    if (!lead || lead == d) return DL_MAX_CONNS;
+    int n = lead->target_conns;
+    if (lead->refused && lead->accepted < n) n = lead->accepted;
+    n /= SIDE_SHARE;
+    return n < SIDE_MIN ? SIDE_MIN : n > SIDE_MAX ? SIDE_MAX : n;
+}
+
+static int others_locked(const dl_t *d)
+{
+    int n = 0;
+    for (int i = 0; i < MAX_RUNS; i++) n += g_run[i].d && g_run[i].d != d;
+    return n;
+}
+
+static int same_site(const dl_t *a, const dl_t *b)
+{
+    return http_same_site(a->url, b->url) || http_same_site(a->final_url, b->final_url);
+}
+
+/* The running download a queued one has to wait for, or NULL. A site that refused a second download gets one at a
+ * time, and what does not fit beside another waits for it to end. */
+static dl_t *blocker_locked(const dl_t *d)
+{
+    dl_t *any = NULL, *site = NULL;
+    int alone = d->alone;
+    for (int i = 0; i < MAX_DL; i++) {
+        dl_t *o = &g_dl[i];
+        if (o == d || !o->used || (o->state != ST_RUNNING && o->state != ST_QUEUED)) continue;
+        if (o->state == ST_RUNNING) any = o;
+        if (!same_site(o, d)) continue;
+        if (o->alone) alone = 1;
+        if (o->state == ST_RUNNING) site = o;
+    }
+    return alone && site ? site : d->no_room ? any : NULL;
+}
+
 /* ---------------------------------------------------------------- saved state */
 
 static const struct { const char *key; size_t at, size; } k_opt[] = {
@@ -288,7 +369,7 @@ static void save_queue_locked(void)
     jb_t b;
     char path[FS_PATH_MAX + 16];
     jb_init(&b);
-    jb_printf(&b, "{\"next_id\":%d,\"downloads\":[", g_next_id);
+    jb_printf(&b, "{\"next_id\":%d,\"first\":%d,\"downloads\":[", g_next_id, g_first);
     int first = 1;
     for (int i = 0; i < MAX_DL; i++) {
         dl_t *d = &g_dl[i];
@@ -397,6 +478,7 @@ static void load_queue(void)
     char *s = json_load(path);
     if (!s) return;
     g_next_id = (int)json_num(s, "next_id", 1);
+    g_first = (int)json_num(s, "first", 0);
     const char *p = json_get(s, "downloads"), *item;
     int n = 0;
     while (p && n < MAX_DL && (p = json_next(p, &item)) != NULL) {
@@ -1379,6 +1461,33 @@ static void fail(dl_t *d, const char *msg, int cert)
     tell_failed(id, msg, name, open);
 }
 
+/* Puts a download back in the queue, to wait for the other one to end. Called with g_lock held. */
+static void wait_locked(dl_t *d)
+{
+    d->state = ST_QUEUED;
+    d->speed = 0;
+    d->looked = 1;
+    g_dirty = 1;
+}
+
+/* Some sites let one download through at a time, and refuse or cut the next: before it is called failed it has a
+ * try alone. Not when the answer says that the file or its link is gone. */
+static void give_up(dl_t *d, const char *msg, int cert)
+{
+    int code = answered(msg), wait = 0;
+    pthread_mutex_lock(&g_lock);
+    if (!cert && !d->alone && !d->page_error && !expired_at(d, msg) &&
+        (!code || code == 403 || code == 429 || code == 503 || code == 509))
+        for (int i = 0; i < MAX_RUNS; i++) wait |= g_run[i].d && g_run[i].d != d && same_site(g_run[i].d, d);
+    if (wait) {
+        d->alone = 1;
+        wait_locked(d);
+    }
+    pthread_mutex_unlock(&g_lock);
+    if (wait) log_line("dl %d: %s: it waits for the other download of this site to end", d->id, msg);
+    else fail(d, msg, cert);
+}
+
 /* A name for the file that is free in its folder and among the other downloads there */
 static void pick_name(dl_t *d, const char *wanted)
 {
@@ -1420,25 +1529,30 @@ static void delete_files(const char *dir, const char *name)
     unlink(path);
 }
 
-/* The end of a run that was paused, cancelled or stopped for shutdown */
-static void finish_stopped(dl_t *d, int stop)
+/* The end of a run that was paused, cancelled, stopped for shutdown or sent back to the queue. What to do is read
+ * again: the user can cancel one that is pausing. */
+static void finish_stopped(dl_t *d)
 {
-    if (stop == STOP_CANCEL) {
-        delete_files(d->dir, d->name);
-        record(d, 0);
-        pthread_mutex_lock(&g_lock);
-        d->used = 0;
+    pthread_mutex_lock(&g_lock);
+    int stop = d->stop;
+    if (stop != STOP_CANCEL) {
+        d->state = stop == STOP_PAUSE ? ST_PAUSED : ST_QUEUED;
+        d->speed = 0;
         g_dirty = 1;
-        pthread_mutex_unlock(&g_lock);
-        log_line("dl %d: cancelled, temporary files deleted", d->id);
+    }
+    pthread_mutex_unlock(&g_lock);
+    if (stop != STOP_CANCEL) {
+        log_line("dl %d: %s at %lld of %lld", d->id, stop == STOP_PAUSE ? "paused" : stop == STOP_YIELD ? "back in the queue"
+                 : "stopped for shutdown", d->done, d->size);
         return;
     }
+    delete_files(d->dir, d->name);
+    record(d, 0);
+    log_line("dl %d: cancelled, temporary files deleted", d->id);
     pthread_mutex_lock(&g_lock);
-    d->state = stop == STOP_PAUSE ? ST_PAUSED : ST_QUEUED;
-    d->speed = 0;
+    d->used = 0;
     g_dirty = 1;
     pthread_mutex_unlock(&g_lock);
-    log_line("dl %d: %s at %lld of %lld", d->id, stop == STOP_PAUSE ? "paused" : "stopped for shutdown", d->done, d->size);
 }
 
 /* Asks for one byte, to learn the size, whether ranges work, and where redirects end. link is the file's own link,
@@ -1570,6 +1684,15 @@ static void auto_init(auto_t *a, dl_t *d, long long now)
     pthread_mutex_unlock(&g_lock);
     if (tb) log_line("dl %d: auto connections capped at %d for TorBox", d->id, a->cap);
     else log_line("dl %d: auto connections starting at %d (up to %d, every %d s)", d->id, a->target, a->cap, a->eval_ms / 1000);
+}
+
+/* Another download started or ended: the speeds measured so far say nothing about the ones to come */
+static void auto_again(auto_t *a, long long now)
+{
+    a->best_speed = 0;
+    a->probing = a->drop_strikes = 0;
+    a->settling = 1;
+    a->changed_at = now;
 }
 
 static int auto_can_probe(const dl_t *d, int next)
@@ -1781,7 +1904,7 @@ static int auto_tick(auto_t *a, dl_t *d, int alive, long long now, const char **
 
 static void run(dl_t *d)
 {
-    char where[300], host[256], msg[192];
+    char where[300], host[256], msg[192], *link = d->run->link, *final_url = d->run->final_url;
     http_info_t info;
     long long t_start = now_ms();
 
@@ -1791,12 +1914,16 @@ static void run(dl_t *d)
              d->insecure ? ", certificate not checked" : "");
 
     /* 1. Probe */
-    if (!probe(d->url, d->insecure, &d->opts, d->link, d->final_url, &info)) {
+    if (!probe(d->url, d->insecure, &d->opts, link, final_url, &info)) {
         d->page_error = info.page;
-        if (d->stop) finish_stopped(d, d->stop);
-        else fail(d, info.error, info.cert_error);
+        if (d->stop) finish_stopped(d);
+        else give_up(d, info.error, info.cert_error);
         return;
     }
+    pthread_mutex_lock(&g_lock);
+    snprintf(d->link, sizeof(d->link), "%s", link);
+    snprintf(d->final_url, sizeof(d->final_url), "%s", final_url);
+    pthread_mutex_unlock(&g_lock);
     int ranges = info.status == 206 && info.range_total > 0;
     long long size = ranges ? info.range_total : info.status == 200 ? info.length : -1;
     http_url_for_log(d->final_url, where, sizeof(where));
@@ -1806,7 +1933,7 @@ static void run(dl_t *d)
     /* A page: refused before anything on disk is touched, so a resumed download keeps its part */
     if (info.page) {
         d->page_error = 1;
-        if (d->stop) finish_stopped(d, d->stop);
+        if (d->stop) finish_stopped(d);
         else fail(d, PAGE_MSG, 0);
         return;
     }
@@ -1847,10 +1974,30 @@ static void run(dl_t *d)
     snprintf(d->lastmod, sizeof(d->lastmod), "%s", info.last_modified);
     pthread_mutex_unlock(&g_lock);
     if (!restart) log_line("dl %d: resuming at %lld of %lld", d->id, d->done, d->size);
-    notify_ps5(ui_text(UI_DL_STARTED), d->name);
 
-    long long free_b = fs_free_bytes(d->dir);
-    if (size > 0 && free_b >= 0 && size - d->done + SPACE_MARGIN > free_b) {
+    /* The space the other download still has to fill is taken. What only does not fit because of it waits. */
+    struct stat st;
+    long long free_b = fs_free_bytes(d->dir), taken = 0;
+#ifndef __PROSPERO__
+    if (getenv("PS5DM_FREE")) free_b = atoll(getenv("PS5DM_FREE"));  /* host tests: a full drive */
+#endif
+    pthread_mutex_lock(&g_lock);
+    d->dev = stat(d->dir, &st) == 0 ? st.st_dev : 0;
+    for (int i = 0; i < MAX_RUNS; i++) {
+        const dl_t *o = g_run[i].d;
+        if (o && o != d && o->counted && o->dev == d->dev && o->size > o->done) taken += o->size - o->done;
+    }
+    long long needs = size > 0 && free_b >= 0 ? size - d->done + SPACE_MARGIN : 0;
+    int full = needs > free_b && needs > 0, crowded = !full && needs > free_b - taken && needs > 0;
+    d->counted = !full && !crowded;
+    d->no_room = crowded;
+    if (crowded) wait_locked(d);
+    pthread_mutex_unlock(&g_lock);
+    if (crowded) {
+        log_line("dl %d: it does not fit beside the other download: it waits for that one to end", d->id);
+        return;
+    }
+    if (full) {
         char need[32], have[32];
         gb(size - d->done, need, sizeof(need));
         gb(free_b, have, sizeof(have));
@@ -1866,7 +2013,6 @@ static void run(dl_t *d)
         return;
     }
     char fstype[32];
-    struct stat st;
     int in_order = fs_writes_in_order(d->dir, fstype, sizeof(fstype));
     long long written = fstat(d->fd, &st) == 0 ? (long long)st.st_size : -1;
     if (!restart) {
@@ -1894,6 +2040,7 @@ static void run(dl_t *d)
     d->written = written;
     d->chunk = chunk;
     pthread_mutex_unlock(&g_lock);
+    notify_ps5(ui_text(UI_DL_STARTED), d->name);
     log_line("dl %d: drive %s, %s", d->id, fstype, in_order ? "written in order" : "written where each part goes");
 
     /* 3. Segments: one per connection, none under 1 MiB */
@@ -1925,10 +2072,13 @@ static void run(dl_t *d)
     long long minute_t = last_save, minute_b = d->recv, minute_done = d->done;
     long long minute_writes = 0, minute_write_ms = 0, minute_wait_ms = 0, minute_idle_ms = 0;
     d->wait_ms = d->write_ms = d->writes = d->idle_ms = d->idle_since = d->errs = 0;
-    auto_t ac;
-    auto_init(&ac, d, last_save);
+    pthread_mutex_lock(&g_lock);
+    int allowed = allowed_locked(d), others = others_locked(d);
+    pthread_mutex_unlock(&g_lock);
+    auto_t ac = { 0 };
+    if (allowed == DL_MAX_CONNS) auto_init(&ac, d, last_save);
     long long samples_t[8], samples_b[8];
-    int ns = 0, rounds_idle = 0, refreshed = 0, nworkers = ranges ? d->conns : 1;
+    int ns = 0, rounds_idle = 0, refreshed = 0, nworkers = !ranges ? 1 : d->conns < allowed ? d->conns : allowed;
     for (;;) {
         long long round_start_done = d->done;
         pthread_mutex_lock(&g_lock);
@@ -1977,7 +2127,26 @@ static void run(dl_t *d)
                 minute_write_ms = d->write_ms;
                 minute_idle_ms = idle_total;
             }
+            int allowed_now = allowed_locked(d), others_now = others_locked(d);
+            int place = ranges && alive > 0 && !d->stop && allowed_now != allowed;
+            if (place) {
+                d->refused = 0;
+                d->accepted = d->active;
+            }
             pthread_mutex_unlock(&g_lock);
+            if (place) {
+                /* Only the first one is tuned: beside another, a slower line would look like a slower site */
+                allowed = allowed_now;
+                memset(&ac, 0, sizeof(ac));
+                if (allowed == DL_MAX_CONNS) auto_init(&ac, d, now);
+                nworkers = d->conns < allowed ? d->conns : allowed;
+                log_line("dl %d: %s, %d connection(s)", d->id, allowed == DL_MAX_CONNS ? "comes first now" : "another comes first",
+                         nworkers);
+                scale_workers(d, nworkers);
+            } else if (others_now != others) {
+                auto_again(&ac, now);
+            }
+            others = others_now;
             if (ac.enabled && alive > 0 && !d->stop) {
                 const char *why = NULL;
                 int next = auto_tick(&ac, d, alive, now, &why);
@@ -2032,6 +2201,7 @@ static void run(dl_t *d)
         nworkers = ranges ? (accepted > 0 ? accepted : 1) : 1;
         if (ac.enabled && nworkers > ac.cap) nworkers = ac.cap;
         if (nworkers > d->conns) nworkers = d->conns;
+        if (nworkers > allowed) nworkers = allowed;
         if (ac.enabled) {
             ac.target = nworkers;
             ac.settling = 1;
@@ -2057,7 +2227,7 @@ static void run(dl_t *d)
     d->fd = -1;
 
     if (stop == STOP_CANCEL) {
-        finish_stopped(d, stop);
+        finish_stopped(d);
         return;
     }
     if (complete) {
@@ -2090,15 +2260,16 @@ static void run(dl_t *d)
         return;
     }
     save_part(d);
-    if (stop == STOP_PAUSE || stop == STOP_SHUTDOWN) {
-        finish_stopped(d, stop);
+    if (stop == STOP_PAUSE || stop == STOP_SHUTDOWN || stop == STOP_YIELD) {
+        finish_stopped(d);
         return;
     }
     if (stop == STOP_FATAL) {
         fail(d, d->error, 0);
         return;
     }
-    fail(d, d->werr[0] ? d->werr : "the server stopped sending", 0);
+    snprintf(msg, sizeof(msg), "%s", d->werr[0] ? d->werr : "the server stopped sending");
+    give_up(d, msg, 0);
 }
 
 static void *run_main(void *arg)
@@ -2127,16 +2298,35 @@ static int held_locked(const dl_t *d)
     return 0;
 }
 
-/* The queued download whose turn it is: the oldest one, whatever entry of the list it is in */
+/* The queued download whose turn it is: the one the user wants first, or else the oldest one */
 static dl_t *next_locked(void)
 {
     dl_t *best = NULL;
     for (int i = 0; i < MAX_DL; i++) {
         dl_t *d = &g_dl[i];
-        if (!d->used || d->state != ST_QUEUED || held_locked(d)) continue;
+        if (!d->used || d->state != ST_QUEUED || held_locked(d) || blocker_locked(d)) continue;
+        if (d->id == g_first) return d;
         if (!best || d->id < best->id) best = d;
     }
     return best;
+}
+
+/* The download the user wants first does not wait for a free place: the one that started last goes back to the
+ * queue, and later goes on from where it was */
+static void make_room_locked(void)
+{
+    dl_t *first = find(g_first);
+    if (!first || first->state != ST_QUEUED || held_locked(first)) return;
+    dl_t *out = blocker_locked(first);
+    for (int i = 0; !out && i < MAX_RUNS; i++) {
+        /* There is a place, or there will be in a moment */
+        if (!g_run[i].d || g_run[i].d->stop) return;
+        if (g_run[i].d == lead_locked()) continue;
+        out = g_run[i].d;
+    }
+    if (!out || out->stop) return;
+    out->stop = STOP_YIELD;
+    log_line("dl %d: makes room for dl %d", out->id, first->id);
 }
 
 static void start_locked(run_t *r, dl_t *d)
@@ -2146,7 +2336,9 @@ static void start_locked(run_t *r, dl_t *d)
     d->error[0] = 0;
     d->cert_error = d->page_error = 0;
     d->speed = d->avg = 0;
-    d->active = 0;
+    d->active = d->counted = 0;
+    d->target_conns = d->conns;
+    d->started = ++g_starts;
     d->run = r;
     r->d = d;
     r->busy = r->joinable = thread_start(&r->thread, run_main, r, "download");
@@ -2174,15 +2366,16 @@ static void *sched_main(void *arg)
         run_t *r = free_run_locked();
         dl_t *next = r && g_running ? next_locked() : NULL;
         if (next) start_locked(r, next);
+        else make_room_locked();
         if (g_look_joinable && !g_look_busy) {
             pthread_mutex_unlock(&g_lock);
             pthread_join(g_look, NULL);
             pthread_mutex_lock(&g_lock);
             g_look_joinable = 0;
         }
-        for (int i = 0; !free_run_locked() && !g_look_joinable && i < MAX_DL; i++) {
+        for (int i = 0; !g_look_joinable && i < MAX_DL; i++) {
             dl_t *d = &g_dl[i];
-            if (!d->used || d->state != ST_QUEUED || !d->open || d->looked) continue;
+            if (!d->used || d->state != ST_QUEUED || !d->open || d->looked || (free_run_locked() && !blocker_locked(d))) continue;
             d->looked = 1;
             g_look_busy = 1;
             g_look_joinable = thread_start(&g_look, look_main, (void *)(intptr_t)d->id, "link check");
@@ -2330,9 +2523,24 @@ int dl_resume(int id)
     dl_t *d = find(id);
     if (d && d->state == ST_PAUSED) {
         d->state = ST_QUEUED;
+        d->alone = d->no_room = 0;
         g_dirty = ok = 1;
     }
     pthread_mutex_unlock(&g_lock);
+    return ok;
+}
+
+int dl_first(int id)
+{
+    pthread_mutex_lock(&g_lock);
+    dl_t *d = find(id);
+    int ok = d && (d->state == ST_QUEUED || d->state == ST_RUNNING);
+    if (ok) {
+        g_first = id;
+        g_dirty = 1;
+    }
+    pthread_mutex_unlock(&g_lock);
+    if (ok) log_line("dl %d: comes first", id);
     return ok;
 }
 
@@ -2345,7 +2553,7 @@ int dl_retry(int id, int insecure)
         if (insecure >= 0) d->insecure = insecure;
         d->state = ST_QUEUED;
         d->open = 1;
-        d->looked = 0;
+        d->looked = d->alone = d->no_room = 0;
         d->error[0] = 0;
         d->cert_error = 0;
         g_dirty = ok = 1;
@@ -2376,7 +2584,7 @@ int dl_set_url(int id, const char *url, const http_opts_t *opts, int open, char 
         d->page[0] = 0;
         d->state = ST_QUEUED;
         d->open = open;
-        d->looked = 0;
+        d->looked = d->alone = d->no_room = 0;
         d->error[0] = 0;
         d->cert_error = 0;
         g_dirty = 1;
@@ -2459,25 +2667,19 @@ int dl_remove(int id)
     return 1;
 }
 
-/* When the link of a failed download expired, or 0. The console's clock can be wrong, so the server must have
- * refused the link too. */
-static long long expired_at(const dl_t *d)
-{
-    const char *e = d->state == ST_FAILED ? strstr(d->error, " answered HTTP ") : NULL;
-    int code = e ? atoi(e + 15) : 0;
-    long long at = code == 400 || code == 401 || code == 403 || code == 410 ? http_url_expiry(d->url) : 0;
-    return at > 0 && at <= (long long)time(NULL) ? at : 0;
-}
-
 void dl_state_json(jb_t *b)
 {
     char host[256];
     pthread_mutex_lock(&g_lock);
+    const dl_t *lead = lead_locked();
     jb_printf(b, "\"downloads\":[");
     int first = 1;
     for (int i = 0; i < MAX_DL; i++) {
         dl_t *d = &g_dl[i];
         if (!d->used) continue;
+        int conns = d->conns, wants = d == lead || (d->state == ST_QUEUED && d->id == g_first);
+        if (d->state == ST_RUNNING && allowed_locked(d) < conns) conns = allowed_locked(d);
+        const dl_t *before = d->state == ST_QUEUED ? blocker_locked(d) : NULL;
         http_url_host(d->url, host, sizeof(host));
         long long eta = d->speed > 1 && d->size > 0 ? (long long)((double)(d->size - d->done) / d->speed) : -1;
         jb_printf(b, "%s{\"id\":%d,\"name\":", first ? "" : ",", d->id);
@@ -2489,12 +2691,14 @@ void dl_state_json(jb_t *b)
         jb_printf(b,
                   ",\"state\":\"%s\",\"size\":%lld,\"done\":%lld,\"speed\":%.0f,\"avg\":%.0f,\"eta\":%lld,\"conns\":%d,\"auto_conns\":%s,"
                   "\"active\":%d,\"accepted\":%d,\"refused\":%d,\"ranges\":%s,\"insecure\":%s,\"cert_error\":%s,\"page_error\":%s,\"error\":",
-                  k_state[d->state], d->size, d->done, d->state == ST_RUNNING ? d->speed : 0.0, d->avg, eta, d->conns,
+                  k_state[d->state], d->size, d->done, d->state == ST_RUNNING ? d->speed : 0.0, d->avg, eta, conns,
                   d->auto_conns ? "true" : "false",
                   d->state == ST_RUNNING ? d->active : 0, d->accepted, d->refused, d->ranges ? "true" : "false",
                   d->insecure ? "true" : "false", d->cert_error ? "true" : "false", d->state == ST_FAILED && d->page_error ? "true" : "false");
         jb_str(b, d->state == ST_FAILED ? d->error : "");
-        jb_printf(b, ",\"expired\":%lld,\"has_page\":%s}", expired_at(d), d->page[0] ? "true" : "false");
+        jb_printf(b, ",\"expired\":%lld,\"has_page\":%s,\"first\":%s,\"waits\":\"%s\"}",
+                  d->state == ST_FAILED ? expired_at(d, d->error) : 0, d->page[0] ? "true" : "false", wants ? "true" : "false",
+                  !before ? "" : d->no_room ? "space" : "site");
         first = 0;
     }
     jb_printf(b, "]");
