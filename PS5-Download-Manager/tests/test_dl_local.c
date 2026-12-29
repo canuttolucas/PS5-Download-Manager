@@ -46,6 +46,8 @@ static struct {
     int of[10], most[10];     /* connections open on each /twin/<n>/, and the most at once */
     long long first[10];      /* when it was first asked for */
     int one_site_file;        /* only one /twin/ at a time: another gets 429, as some file hosts do */
+    int whole;                /* this /twin/ is only sent whole, without ranges */
+    int hold_ms;              /* how long a request waits for its answer */
     int loops;           /* requests to /loop-a and /loop-b, which redirect to each other */
 } S = { .lock = PTHREAD_MUTEX_INITIALIZER, .ranges = 1 };
 
@@ -131,7 +133,7 @@ static void *serve_one(void *arg)
             S.of[twin]++;
             if (S.of[twin] > S.most[twin]) S.most[twin] = S.of[twin];
         }
-        int seed = S.seed + twin, ranges = S.ranges, slow = S.slow_us, full = S.max_conns && S.open >= S.max_conns;
+        int hold_ms = S.hold_ms, seed = S.seed + twin, ranges = S.ranges && !(twin && twin == S.whole), slow = S.slow_us, full = S.max_conns && S.open >= S.max_conns;
         for (int i = 1; twin && S.one_site_file && i < 10; i++)
             if (i != twin && S.of[i] > 0) full = 1;
         long long cut = -1;
@@ -143,6 +145,7 @@ static void *serve_one(void *arg)
             }
         }
         pthread_mutex_unlock(&S.lock);
+        if (hold_ms) sleep_ms(hold_ms);
 
         if (full) {
             const char *m = "HTTP/1.1 429 Too Many Requests\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
@@ -363,7 +366,7 @@ static void server(int ranges, int max_conns, int cuts, int slow_us)
     S.cut_after = 300 * 1024;
     S.slow_us = slow_us;
     S.sent = 0;
-    S.one_site_file = 0;
+    S.one_site_file = S.whole = S.hold_ms = 0;
     memset(S.most, 0, sizeof(S.most));
     memset(S.first, 0, sizeof(S.first));
     pthread_mutex_unlock(&S.lock);
@@ -1465,6 +1468,124 @@ static void test_dl_two_that_do_not_fit_together_second_waits(void)
     unsetenv("PS5DM_FREE");
 }
 
+static void set_free(long long bytes)
+{
+    char room[32];
+    snprintf(room, sizeof(room), "%lld", bytes + 16LL * 1024 * 1024);
+    setenv("PS5DM_FREE", room, 1);
+}
+
+static view_t wait_waits(int id, const char *why)
+{
+    view_t v = view(id);
+    for (int i = 0; i < 800 && strcmp(v.waits, why); i++) {
+        sleep_ms(10);
+        v = view(id);
+    }
+    return v;
+}
+
+static void test_dl_first_that_waits_for_space_starts_with_a_third_around(void)
+{
+    /* arrange: one runs, one waits for space, and a third took the second place */
+    set_free(FILE_SIZE + FILE_SIZE / 2);
+    server(1, 0, 0, 16000);
+    int a = add("/twin/1/x", 8);
+    wait_open(1, 8);
+    int c = add("/twin/3/x", 8);
+    check(!strcmp(wait_waits(c, "space").waits, "space"), "first without room: it waits for space");
+    set_free(3 * FILE_SIZE);
+    int b = add("/twin/2/x", 8);
+    wait_open(2, 2);
+    /* act */
+    dl_first(c);
+    /* assert */
+    view_t v = wait_place(c, "running", 1, 8), va = view(a), vb = view(b);
+    check(is_at(v, "running", 1, 8) && strcmp(va.state, "done") && strcmp(vb.state, "done"),
+          "first without room: it starts, with the others out of its way");
+    sleep_ms(700);
+    check(is_at(view(c), "running", 1, 8), "first without room: and stays");
+    server(1, 0, 0, 0);
+    wait_for(c, 0);
+    check(file_matches("twin3.bin", 3), "first without room: its file matches");
+    dl_remove(c);
+    remove_file("twin3.bin");
+    finish_twins("first without room", a, b);
+    unsetenv("PS5DM_FREE");
+}
+
+static void test_dl_waits_for_space_tries_again_when_one_ends(void)
+{
+    /* arrange */
+    set_free(FILE_SIZE + FILE_SIZE / 2);
+    server(1, 0, 0, 16000);
+    int a = add("/twin/1/x", 8);
+    wait_open(1, 8);
+    int c = add("/twin/3/x", 8);
+    wait_waits(c, "space");
+    set_free(3 * FILE_SIZE);
+    int b = add("/twin/2/x", 8);
+    wait_open(2, 2);
+    /* act */
+    dl_remove(a);
+    /* assert */
+    wait_place(c, "running", 0, 2);
+    check(!strcmp(view(c).state, "running") && !strcmp(view(b).state, "running"), "room again: it starts when one ends, not when all do");
+    dl_remove(b);
+    server(1, 0, 0, 0);
+    wait_for(c, 0);
+    dl_remove(c);
+    remove_file("twin3.bin");
+    unsetenv("PS5DM_FREE");
+}
+
+static void test_dl_stopped_while_it_is_looked_at_does_not_wait_in_the_queue(void)
+{
+    /* arrange: it would wait for space, and its host takes a while to answer */
+    set_free(FILE_SIZE + FILE_SIZE / 2);
+    server(1, 0, 0, 16000);
+    int a = add("/twin/1/x", 8);
+    wait_open(1, 8);
+    pthread_mutex_lock(&S.lock);
+    S.hold_ms = 1200;
+    pthread_mutex_unlock(&S.lock);
+    int b = add("/twin/2/x", 8), c = add("/twin/3/x", 8);
+    wait_place(b, "running", 0, 0);
+    /* act */
+    dl_pause(b);
+    wait_place(c, "running", 0, 0);
+    dl_remove(c);
+    /* assert */
+    for (int i = 0; i < 800 && view(c).found; i++) sleep_ms(10);
+    check(!view(c).found, "stopped while looked at: cancelled, it leaves the list");
+    check(!strcmp(view(b).state, "paused"), "stopped while looked at: paused, it stays paused");
+    unsetenv("PS5DM_FREE");
+    dl_resume(b);
+    finish_twins("stopped while looked at", a, b);
+}
+
+static void test_dl_first_makes_room_without_losing_what_cannot_resume(void)
+{
+    /* arrange: the last to start is sent whole, so stopping it would throw away what it has */
+    server(1, 0, 0, 4000);
+    S.whole = 2;
+    int a = add("/twin/1/x", 2);
+    wait_open(1, 2);
+    int b = add("/twin/2/x", 8);
+    wait_for(b, 1);
+    int c = add("/twin/3/x", 8);
+    /* act */
+    dl_first(c);
+    wait_place(c, "running", 1, 8);
+    /* assert */
+    check(is_at(view(c), "running", 1, 8) && !strcmp(view(b).state, "running") && !strcmp(view(a).state, "queued"),
+          "cannot resume: the one that can goes back to the queue");
+    dl_remove(c);
+    dl_remove(b);
+    b = add("/twin/2/x", 8);
+    finish_twins("cannot resume", a, b);
+}
+
 static void test_dl_auto_second_is_tuned_only_when_it_comes_first(void)
 {
     setenv("PS5DM_AUTO_MS", "300", 1);
@@ -1533,6 +1654,10 @@ static void (*const tests[])(void) = {
     test_dl_gone_link_beside_another_fails_at_once,
     test_dl_two_that_do_not_fit_together_second_waits,
     test_dl_auto_second_is_tuned_only_when_it_comes_first,
+    test_dl_first_that_waits_for_space_starts_with_a_third_around,
+    test_dl_waits_for_space_tries_again_when_one_ends,
+    test_dl_stopped_while_it_is_looked_at_does_not_wait_in_the_queue,
+    test_dl_first_makes_room_without_losing_what_cannot_resume,
 };
 
 int main(int argc, char **argv)

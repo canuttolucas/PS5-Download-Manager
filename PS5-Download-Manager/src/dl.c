@@ -1461,6 +1461,13 @@ static void fail(dl_t *d, const char *msg, int cert)
     tell_failed(id, msg, name, open);
 }
 
+static void set_page_error(dl_t *d, int on)
+{
+    pthread_mutex_lock(&g_lock);
+    d->page_error = on;
+    pthread_mutex_unlock(&g_lock);
+}
+
 /* Puts a download back in the queue, to wait for the other one to end. Called with g_lock held. */
 static void wait_locked(dl_t *d)
 {
@@ -1468,24 +1475,6 @@ static void wait_locked(dl_t *d)
     d->speed = 0;
     d->looked = 1;
     g_dirty = 1;
-}
-
-/* Some sites let one download through at a time, and refuse or cut the next: before it is called failed it has a
- * try alone. Not when the answer says that the file or its link is gone. */
-static void give_up(dl_t *d, const char *msg, int cert)
-{
-    int code = answered(msg), wait = 0;
-    pthread_mutex_lock(&g_lock);
-    if (!cert && !d->alone && !d->page_error && !expired_at(d, msg) &&
-        (!code || code == 403 || code == 429 || code == 503 || code == 509))
-        for (int i = 0; i < MAX_RUNS; i++) wait |= g_run[i].d && g_run[i].d != d && same_site(g_run[i].d, d);
-    if (wait) {
-        d->alone = 1;
-        wait_locked(d);
-    }
-    pthread_mutex_unlock(&g_lock);
-    if (wait) log_line("dl %d: %s: it waits for the other download of this site to end", d->id, msg);
-    else fail(d, msg, cert);
 }
 
 /* A name for the file that is free in its folder and among the other downloads there */
@@ -1553,6 +1542,26 @@ static void finish_stopped(dl_t *d)
     d->used = 0;
     g_dirty = 1;
     pthread_mutex_unlock(&g_lock);
+}
+
+/* Some sites let one download through at a time, and refuse or cut the next: before it is called failed it has a
+ * try alone. Not when the answer says that the file or its link is gone. */
+static void give_up(dl_t *d, const char *msg, int cert)
+{
+    int code = answered(msg), wait = 0;
+    pthread_mutex_lock(&g_lock);
+    int stopped = d->stop != STOP_NONE;
+    if (!stopped && !cert && !d->alone && !d->page_error && !expired_at(d, msg) &&
+        (!code || code == 403 || code == 429 || code == 503 || code == 509))
+        for (int i = 0; i < MAX_RUNS; i++) wait |= g_run[i].d && g_run[i].d != d && same_site(g_run[i].d, d);
+    if (wait) {
+        d->alone = 1;
+        wait_locked(d);
+    }
+    pthread_mutex_unlock(&g_lock);
+    if (stopped) finish_stopped(d);
+    else if (wait) log_line("dl %d: %s: it waits for the other download of this site to end", d->id, msg);
+    else fail(d, msg, cert);
 }
 
 /* Asks for one byte, to learn the size, whether ranges work, and where redirects end. link is the file's own link,
@@ -1915,9 +1924,8 @@ static void run(dl_t *d)
 
     /* 1. Probe */
     if (!probe(d->url, d->insecure, &d->opts, link, final_url, &info)) {
-        d->page_error = info.page;
-        if (d->stop) finish_stopped(d);
-        else give_up(d, info.error, info.cert_error);
+        set_page_error(d, info.page);
+        give_up(d, info.error, info.cert_error);
         return;
     }
     pthread_mutex_lock(&g_lock);
@@ -1932,7 +1940,7 @@ static void run(dl_t *d)
 
     /* A page: refused before anything on disk is touched, so a resumed download keeps its part */
     if (info.page) {
-        d->page_error = 1;
+        set_page_error(d, 1);
         if (d->stop) finish_stopped(d);
         else fail(d, PAGE_MSG, 0);
         return;
@@ -1991,8 +1999,13 @@ static void run(dl_t *d)
     int full = needs > free_b && needs > 0, crowded = !full && needs > free_b - taken && needs > 0;
     d->counted = !full && !crowded;
     d->no_room = crowded;
-    if (crowded) wait_locked(d);
+    int stopped = d->stop != STOP_NONE;
+    if (crowded && !stopped) wait_locked(d);
     pthread_mutex_unlock(&g_lock);
+    if (stopped) {
+        finish_stopped(d);
+        return;
+    }
     if (crowded) {
         log_line("dl %d: it does not fit beside the other download: it waits for that one to end", d->id);
         return;
@@ -2277,6 +2290,10 @@ static void *run_main(void *arg)
     run_t *r = arg;
     run(r->d);
     pthread_mutex_lock(&g_lock);
+    /* What did not fit beside it tries again. Not when it is one of those itself: they would take turns for ever. */
+    if (!r->d->no_room)
+        for (int i = 0; i < MAX_DL; i++)
+            if (g_dl[i].state == ST_QUEUED) g_dl[i].no_room = 0;
     r->busy = 0;
     r->d = NULL;
     pthread_mutex_unlock(&g_lock);
@@ -2301,29 +2318,38 @@ static int held_locked(const dl_t *d)
 /* The queued download whose turn it is: the one the user wants first, or else the oldest one */
 static dl_t *next_locked(void)
 {
-    dl_t *best = NULL;
+    /* While the first one waits for a running one to leave, nothing takes the place that one frees */
+    dl_t *best = find(g_first);
+    if (best && best->state == ST_QUEUED && !held_locked(best)) return blocker_locked(best) ? NULL : best;
+    best = NULL;
     for (int i = 0; i < MAX_DL; i++) {
         dl_t *d = &g_dl[i];
         if (!d->used || d->state != ST_QUEUED || held_locked(d) || blocker_locked(d)) continue;
-        if (d->id == g_first) return d;
         if (!best || d->id < best->id) best = d;
     }
     return best;
 }
 
+static int keeps_progress(const dl_t *d)
+{
+    return d->ranges || !d->done;
+}
+
 /* The download the user wants first does not wait for a free place: the one that started last goes back to the
- * queue, and later goes on from where it was */
+ * queue, and later goes on from where it was. One whose server cannot resume would start again, so the other goes. */
 static void make_room_locked(void)
 {
     dl_t *first = find(g_first);
     if (!first || first->state != ST_QUEUED || held_locked(first)) return;
-    dl_t *out = blocker_locked(first);
+    dl_t *out = blocker_locked(first), *best = NULL;
     for (int i = 0; !out && i < MAX_RUNS; i++) {
         /* There is a place, or there will be in a moment */
-        if (!g_run[i].d || g_run[i].d->stop) return;
-        if (g_run[i].d == lead_locked()) continue;
-        out = g_run[i].d;
+        dl_t *d = g_run[i].d;
+        if (!d || d->stop) return;
+        int better = best ? keeps_progress(d) - keeps_progress(best) : 1;
+        if (better > 0 || (!better && d->started > best->started)) best = d;
     }
+    if (!out) out = best;
     if (!out || out->stop) return;
     out->stop = STOP_YIELD;
     log_line("dl %d: makes room for dl %d", out->id, first->id);
@@ -2336,7 +2362,7 @@ static void start_locked(run_t *r, dl_t *d)
     d->error[0] = 0;
     d->cert_error = d->page_error = 0;
     d->speed = d->avg = 0;
-    d->active = d->counted = 0;
+    d->active = d->counted = d->no_room = 0;
     d->target_conns = d->conns;
     d->started = ++g_starts;
     d->run = r;
