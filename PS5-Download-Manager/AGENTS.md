@@ -35,7 +35,7 @@ Code that was written is not a path that was walked. Only the maintainer's test 
 
 ## Quality gate
 
-Run it in WSL Ubuntu, with the PS5 payload SDK in `/opt/ps5-payload-sdk`. Once per checkout: `bash tools/get-deps.sh`, and `python tools/make_test_archives.py` on Windows with WinRAR and 7-Zip installed.
+Run it in Linux or WSL, with the PS5 payload SDK in `/opt/ps5-payload-sdk`. Once per checkout: `bash tools/get-deps.sh`, and `python tools/make_test_archives.py` on Windows with WinRAR and 7-Zip installed.
 
 
 ```bash
@@ -58,7 +58,7 @@ The gate never runs on a PS5. It does not prove that a download is fast on the c
 
 ## Reading the PS5
 
-- The agent cannot send payloads. The maintainer sends and starts them.
+- The agent sends a test build to its own slot in Payload Manager, and starts it only when nothing is open, downloading or being installed on the PS5. The jailbreak and every restart are the maintainer's.
 - The page and API are at `http://<PS5_IP>:8130`. `GET /api/state` returns the downloads and file jobs. `GET /api/log` returns the last 32 KB of the log; page with `?since=<offset>` following the `X-Log-Offset` header.
 - A PS5 that answers ping while port 8130 times out usually means the IP changed. Ask the maintainer for the current one.
 
@@ -111,7 +111,7 @@ Only rules you can check by reading a diff.
 | `src/torbox.c` | Magnet links through the user's TorBox account: what it downloads, and the file links it gives |
 | `tools/mk/deps.mk`, `src/deps/`, `tools/get-deps.sh` | The extraction libraries: how they are fetched and built |
 | `src/settings.c` | Speed limit and favourite folders |
-| `src/json.c` | Small JSON reader and writer for the API and the saved state |
+| `src/json.c` | Small JSON reader and writer for the API, and the load and save of the state files |
 | `src/launcher.c` | Media tab tile (`PSDM00001`) |
 | `src/log.c`, `src/ui_text.c`, `src/util.c` | Log file, notifications and their texts, clock and threads |
 | `assets/certs/mozilla-roots.pem` | Mozilla root certificates, embedded in the ELF |
