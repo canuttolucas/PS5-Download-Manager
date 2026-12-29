@@ -470,7 +470,6 @@ static job_t *find(int id)
 static void save_locked(void)
 {
     jb_t b;
-    char tmp[sizeof(g_file) + 8];
     jb_init(&b);
     jb_printf(&b, "{\"next_id\":%d,\"jobs\":[", g_next_id);
     int first = 1;
@@ -494,20 +493,15 @@ static void save_locked(void)
         first = 0;
     }
     jb_printf(&b, "]}\n");
-    snprintf(tmp, sizeof(tmp), "%s.tmp", g_file);
-    FILE *f = b.failed ? NULL : fopen(tmp, "wb");
-    int ok = f && fwrite(b.buf, 1, b.len, f) == b.len;
-    if (f && fclose(f) != 0) ok = 0;
-    if (!ok || rename(tmp, g_file) != 0) log_line("torbox: list not saved (%s)", strerror(errno));
+    if (!jb_save(&b, g_file)) log_line("torbox: list not saved (%s)", strerror(errno));
     jb_free(&b);
 }
 
 static void load(void)
 {
-    FILE *f = fopen(g_file, "rb");
-    char *s = f ? calloc(1, ANSWER_MAX) : NULL;
+    char *s = json_load(g_file);
     int n = 0;
-    if (s && fread(s, 1, ANSWER_MAX - 1, f) > 0) {
+    if (s) {
         const char *p = json_get(s, "jobs"), *item;
         g_next_id = (int)json_num(s, "next_id", 1);
         while (p && n < MAX_JOBS && (p = json_next(p, &item)) != NULL) {
@@ -534,7 +528,6 @@ static void load(void)
         }
     }
     free(s);
-    if (f) fclose(f);
     log_line("torbox: %d link(s) in the list", n);
 }
 

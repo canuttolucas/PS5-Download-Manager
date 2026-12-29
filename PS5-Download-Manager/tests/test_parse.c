@@ -1,8 +1,11 @@
 #include "http.h"
 #include "json.h"
 
+#include <errno.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 
 static int g_checks, g_failures;
 
@@ -166,6 +169,38 @@ static void test_jb_str_control_chars_escape(void)
     jb_free(&b);
 }
 
+static void test_json_file_saved_is_loaded_and_failure_keeps_the_old_one(void)
+{
+    /* arrange */
+    char dir[] = "/tmp/ps5dm_json_XXXXXX", file[64], tmp[72], *s;
+    check(mkdtemp(dir) != NULL, "a folder for the test");
+    snprintf(file, sizeof(file), "%s/a.json", dir);
+    snprintf(tmp, sizeof(tmp), "%s.tmp", file);
+    jb_t b;
+    jb_init(&b);
+    /* act, assert */
+    s = json_load(file);
+    check(!s && errno == ENOENT, "no file: NULL, and errno says so");
+    jb_printf(&b, "{\"n\":1}");
+    check(jb_save(&b, file) && access(tmp, F_OK) != 0, "saved, nothing left beside it");
+    jb_printf(&b, "   ");
+    check(jb_save(&b, file), "saved over the old one");
+    s = json_load(file);
+    check(s && strlen(s) == 10 && json_num(s, "n", 0) == 1, "loaded whole");
+    free(s);
+    b.failed = 1;
+    check(!jb_save(&b, file) && access(file, F_OK) == 0, "a buffer that ran out of memory never replaces the file");
+    b.failed = 0;
+    check(!jb_save(&b, "/tmp/ps5dm-no-such-folder/a.json"), "a folder that is not there: not saved");
+    fclose(fopen(file, "wb"));
+    s = json_load(file);
+    check(s && !s[0] && !json_get(s, "n"), "an empty file is empty text");
+    free(s);
+    jb_free(&b);
+    unlink(file);
+    rmdir(dir);
+}
+
 int main(void)
 {
     test_http_header_mixed_case_returns_trimmed_value();
@@ -180,6 +215,7 @@ int main(void)
     test_http_looks_like_page_html_only();
     test_json_reader_nested_object_reads_own_keys();
     test_jb_str_control_chars_escape();
+    test_json_file_saved_is_loaded_and_failure_keeps_the_old_one();
     printf("test_parse: %d checks, %d failures\n", g_checks, g_failures);
     return g_failures != 0;
 }

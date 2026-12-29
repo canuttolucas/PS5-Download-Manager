@@ -58,14 +58,9 @@ static void body_locked(jb_t *b, int secret)
 static void save_locked(void)
 {
     jb_t b;
-    char tmp[FS_PATH_MAX + 8];
     jb_init(&b);
     body_locked(&b, 1);
-    snprintf(tmp, sizeof(tmp), "%s.tmp", g_file);
-    FILE *f = b.failed ? NULL : fopen(tmp, "wb");
-    int ok = f && fwrite(b.buf, 1, b.len, f) == b.len;
-    if (f && fclose(f) != 0) ok = 0;
-    if (!ok || rename(tmp, g_file) != 0) log_line("settings: not saved (%s)", strerror(errno));
+    if (!jb_save(&b, g_file)) log_line("settings: not saved (%s)", strerror(errno));
     jb_free(&b);
 }
 
@@ -77,7 +72,6 @@ static void drop_locked(int i)
 
 void settings_init(const char *state_dir)
 {
-    static char buf[FAV_MAX * FS_PATH_MAX + 512];
     const char *p, *item;
     pthread_mutex_lock(&g_lock);
     snprintf(g_file, sizeof(g_file), "%s/settings.json", state_dir);
@@ -89,11 +83,8 @@ void settings_init(const char *state_dir)
     g_pkg_auto_delete = 0;
     g_pkg_auto_install = 0;
     g_support_after = 0;
-    FILE *f = fopen(g_file, "rb");
-    if (f) {
-        size_t n = fread(buf, 1, sizeof(buf) - 1, f);
-        buf[n] = 0;
-        fclose(f);
+    char *buf = json_load(g_file);
+    if (buf) {
         g_limit = json_num(buf, "limit", 0);
         if (g_limit < 0) g_limit = 0;
         json_str(buf, "torbox_key", g_key, sizeof(g_key));
@@ -105,6 +96,7 @@ void settings_init(const char *state_dir)
         for (p = json_get(buf, "favorites"); p && g_nfav < FAV_MAX && (p = json_next(p, &item)) != NULL;)
             if (json_str_at(item, g_fav[g_nfav], FS_PATH_MAX)) g_nfav++;
     }
+    free(buf);
     pthread_mutex_unlock(&g_lock);
     log_line("settings: limit %lld bytes/s, %d favourite folder(s), TorBox key %s", g_limit, g_nfav, g_key[0] ? "saved" : "none");
 }
@@ -204,14 +196,6 @@ void settings_set_console_pin(const char *pin)
     log_line("settings: PIN of the Console tab saved");
 }
 
-int settings_torbox_default(void)
-{
-    pthread_mutex_lock(&g_lock);
-    int on = g_key[0] && g_tb_default;
-    pthread_mutex_unlock(&g_lock);
-    return on;
-}
-
 void settings_set_torbox_default(int on)
 {
     pthread_mutex_lock(&g_lock);
@@ -220,14 +204,6 @@ void settings_set_torbox_default(int on)
     int saved = g_tb_default;
     pthread_mutex_unlock(&g_lock);
     log_line("settings: TorBox default %s", saved ? "on" : "off");
-}
-
-int settings_pkg_auto_delete(void)
-{
-    pthread_mutex_lock(&g_lock);
-    int on = g_pkg_auto_delete;
-    pthread_mutex_unlock(&g_lock);
-    return on;
 }
 
 void settings_set_pkg_auto_delete(int on)

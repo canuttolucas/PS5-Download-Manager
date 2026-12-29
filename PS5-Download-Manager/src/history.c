@@ -12,7 +12,6 @@
 
 #define MAX_HIST  100
 #define PATH_LEN  (FS_PATH_MAX + 300)
-#define FILE_MAX  (1024 * 1024)
 
 enum { H_DONE, H_DELETED, H_CANCELLED };
 static const char *const k_state[] = { "done", "deleted", "cancelled" };
@@ -56,15 +55,10 @@ static void write_records(jb_t *b, int live)
 
 static void save_locked(void)
 {
-    char tmp[FS_PATH_MAX + 40];
     jb_t b;
     jb_init(&b);
     write_records(&b, 0);
-    snprintf(tmp, sizeof(tmp), "%s.tmp", g_file);
-    FILE *f = b.failed ? NULL : fopen(tmp, "wb");
-    int ok = f && fwrite(b.buf, 1, b.len, f) == b.len;
-    if (f && fclose(f) != 0) ok = 0;
-    if (!ok || rename(tmp, g_file) != 0) log_line("history: not saved");
+    if (!jb_save(&b, g_file)) log_line("history: not saved");
     jb_free(&b);
 }
 
@@ -73,10 +67,9 @@ void history_init(const char *state_dir)
     pthread_mutex_lock(&g_lock);
     g_n = 0;
     snprintf(g_file, sizeof(g_file), "%s/history.json", state_dir);
-    FILE *f = fopen(g_file, "rb");
-    g_new = !f && errno == ENOENT;
-    char *s = f ? calloc(1, FILE_MAX) : NULL;
-    if (s && fread(s, 1, FILE_MAX - 1, f) > 0) {
+    char *s = json_load(g_file);
+    g_new = !s && errno == ENOENT;
+    if (s) {
         const char *p = json_get(s, "history"), *item;
         char st[16];
         while (p && g_n < MAX_HIST && (p = json_next(p, &item)) != NULL) {
@@ -93,7 +86,6 @@ void history_init(const char *state_dir)
         }
     }
     free(s);
-    if (f) fclose(f);
     log_line("history: %d record(s)", g_n);
     pthread_mutex_unlock(&g_lock);
 }

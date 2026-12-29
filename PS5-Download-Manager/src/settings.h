@@ -32,14 +32,8 @@ int settings_torbox_key(char *out, size_t n);
 /* Saves the TorBox key; "" removes it. */
 void settings_set_torbox_key(const char *key);
 
-/* 1 when pasted links use TorBox by default. */
-int settings_torbox_default(void);
-
 /* Changes and saves whether pasted links use TorBox by default. */
 void settings_set_torbox_default(int on);
-
-/* 1 when PKG files should default to auto-delete after installation completes. */
-int settings_pkg_auto_delete(void);
 
 /* Changes and saves whether PKG files default to auto-delete after installation. */
 void settings_set_pkg_auto_delete(int on);

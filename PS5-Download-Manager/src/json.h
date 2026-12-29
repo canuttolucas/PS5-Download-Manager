@@ -43,4 +43,10 @@ void jb_printf(jb_t *b, const char *fmt, ...) __attribute__((format(printf, 2, 3
 /* Appends s as a quoted, escaped JSON string ("" for NULL). */
 void jb_str(jb_t *b, const char *s);
 
+/* Files of saved state. The whole file as text, for the caller to free, or NULL (errno says why). */
+char *json_load(const char *path);
+
+/* Replaces the file with the buffer, through a .tmp beside it. Returns 1 if it was written. */
+int jb_save(const jb_t *b, const char *path);
+
 #endif /* JSON_H */

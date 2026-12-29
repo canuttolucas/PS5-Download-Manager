@@ -10,7 +10,6 @@
 #include <time.h>
 
 #define MAX_REC  60
-#define FILE_MAX (4 * 1024 * 1024)
 #define PKG_LEN  (FS_PATH_MAX + EXHIST_NAME)
 
 typedef struct {
@@ -54,16 +53,11 @@ static void write_records(jb_t *b, int live)
 
 static void save_locked(void)
 {
-    char tmp[FS_PATH_MAX + 40];
     jb_t b;
     if (!g_file[0]) return;
     jb_init(&b);
     write_records(&b, 0);
-    snprintf(tmp, sizeof(tmp), "%s.tmp", g_file);
-    FILE *f = b.failed ? NULL : fopen(tmp, "wb");
-    int ok = f && fwrite(b.buf, 1, b.len, f) == b.len;
-    if (f && fclose(f) != 0) ok = 0;
-    if (!ok || rename(tmp, g_file) != 0) log_line("exhistory: not saved");
+    if (!jb_save(&b, g_file)) log_line("exhistory: not saved");
     jb_free(&b);
 }
 
@@ -72,9 +66,8 @@ void exhist_init(const char *state_dir)
     pthread_mutex_lock(&g_lock);
     g_n = 0;
     snprintf(g_file, sizeof(g_file), "%s/extractions.json", state_dir);
-    FILE *f = fopen(g_file, "rb");
-    char *s = f ? calloc(1, FILE_MAX) : NULL;
-    if (s && fread(s, 1, FILE_MAX - 1, f) > 0) {
+    char *s = json_load(g_file);
+    if (s) {
         const char *p = json_get(s, "extractions"), *item, *q, *one;
         while (p && g_n < MAX_REC && (p = json_next(p, &item)) != NULL) {
             rec_t *r = &g_rec[g_n++];
@@ -91,7 +84,6 @@ void exhist_init(const char *state_dir)
         }
     }
     free(s);
-    if (f) fclose(f);
     log_line("exhistory: %d record(s)", g_n);
     pthread_mutex_unlock(&g_lock);
 }

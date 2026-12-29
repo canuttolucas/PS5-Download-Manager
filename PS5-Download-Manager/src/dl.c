@@ -254,35 +254,6 @@ static void gb(long long bytes, char *out, size_t n)
     snprintf(out, n, "%.2f GB", (double)bytes / (1024.0 * 1024.0 * 1024.0));
 }
 
-static int write_file(const char *path, const char *data, size_t len)
-{
-    char tmp[FS_PATH_MAX + 8];
-    snprintf(tmp, sizeof(tmp), "%s.tmp", path);
-    int fd = open(tmp, O_WRONLY | O_CREAT | O_TRUNC, 0666);
-    if (fd < 0) return 0;
-    int ok = write(fd, data, len) == (ssize_t)len;
-    if (close(fd) != 0) ok = 0;
-    if (ok && rename(tmp, path) != 0) ok = 0;
-    if (!ok) unlink(tmp);
-    return ok;
-}
-
-static char *read_file(const char *path)
-{
-    FILE *f = fopen(path, "rb");
-    if (!f) return NULL;
-    fseek(f, 0, SEEK_END);
-    long n = ftell(f);
-    fseek(f, 0, SEEK_SET);
-    char *buf = n >= 0 && n < 4 * 1024 * 1024 ? malloc((size_t)n + 1) : NULL;
-    if (buf) {
-        size_t got = fread(buf, 1, (size_t)n, f);
-        buf[got] = 0;
-    }
-    fclose(f);
-    return buf;
-}
-
 /* The download's line in the history */
 static void record(const dl_t *d, int done)
 {
@@ -341,7 +312,7 @@ static void save_queue_locked(void)
     }
     jb_printf(&b, "]}\n");
     snprintf(path, sizeof(path), "%s/queue.json", g_state_dir);
-    if (!b.failed && !write_file(path, b.buf, b.len)) log_line("dl: queue.json not written (%s)", strerror(errno));
+    if (!jb_save(&b, path)) log_line("dl: queue.json not written (%s)", strerror(errno));
     jb_free(&b);
     g_dirty = 0;
 }
@@ -363,7 +334,7 @@ static void save_part(dl_t *d)
     jb_printf(&b, "]}\n");
     part_path(d, path, sizeof(path), ".part.json");
     pthread_mutex_unlock(&g_lock);
-    if (!b.failed) write_file(path, b.buf, b.len);
+    jb_save(&b, path);
     jb_free(&b);
 }
 
@@ -371,7 +342,7 @@ static void load_part(dl_t *d)
 {
     char path[FS_PATH_MAX + 300];
     part_path(d, path, sizeof(path), ".part.json");
-    char *s = read_file(path);
+    char *s = json_load(path);
     if (!s) return;
     d->size = json_num(s, "size", -1);
     d->ranges = json_bool(s, "ranges", 0);
@@ -418,7 +389,7 @@ static void load_queue(void)
     memset(g_dl, 0, sizeof(g_dl));
     for (int i = 0; i < MAX_DL; i++) g_dl[i].fd = -1;
     snprintf(path, sizeof(path), "%s/queue.json", g_state_dir);
-    char *s = read_file(path);
+    char *s = json_load(path);
     if (!s) return;
     g_next_id = (int)json_num(s, "next_id", 1);
     const char *p = json_get(s, "downloads"), *item;

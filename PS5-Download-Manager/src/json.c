@@ -1,9 +1,11 @@
 #include "json.h"
 
+#include <errno.h>
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 
 static const char *ws(const char *p)
 {
@@ -231,4 +233,39 @@ void jb_str(jb_t *b, const char *s)
     *o++ = '"';
     *o = 0;
     b->len = (size_t)(o - b->buf);
+}
+
+#define FILE_MAX (4 * 1024 * 1024)
+
+char *json_load(const char *path)
+{
+    FILE *f = fopen(path, "rb");
+    if (!f) return NULL;
+    fseek(f, 0, SEEK_END);
+    long n = ftell(f);
+    fseek(f, 0, SEEK_SET);
+    char *buf = n >= 0 && n < FILE_MAX ? malloc((size_t)n + 1) : NULL;
+    if (buf) buf[fread(buf, 1, (size_t)n, f)] = 0;
+    fclose(f);
+    if (!buf) errno = EFBIG;
+    return buf;
+}
+
+int jb_save(const jb_t *b, const char *path)
+{
+    size_t n = strlen(path) + 5;
+    char *tmp = b->failed ? NULL : malloc(n);
+    if (!tmp) return 0;
+    snprintf(tmp, n, "%s.tmp", path);
+    FILE *f = fopen(tmp, "wb");
+    int ok = f && fwrite(b->buf, 1, b->len, f) == b->len;
+    if (f && fclose(f) != 0) ok = 0;
+    if (ok && rename(tmp, path) != 0) ok = 0;
+    if (f && !ok) {
+        int why = errno;
+        unlink(tmp);
+        errno = why;
+    }
+    free(tmp);
+    return ok;
 }

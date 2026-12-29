@@ -27,7 +27,6 @@
 #define MAX_FOUND      200
 #define SCAN_DEPTH     4
 #define SCAN_ENTRIES   30000
-#define JOBS_MAX_BYTES (512 * 1024)
 #define PARAM_MAX      (256 * 1024)
 #define ICON_MAX       (4 * 1024 * 1024)
 #define GAMES_MAX      500       /* game folders said in one folder */
@@ -713,26 +712,20 @@ static void jobs_json(jb_t *b, int newest_first)
 
 static void save_locked(void)
 {
-    char tmp[FS_PATH_MAX + 40];
     jb_t b;
     jb_init(&b);
     jb_printf(&b, "{");
     jobs_json(&b, 0);
     jb_printf(&b, "}\n");
-    snprintf(tmp, sizeof(tmp), "%s.tmp", g_file);
-    FILE *f = b.failed ? NULL : fopen(tmp, "wb");
-    int ok = f && fwrite(b.buf, 1, b.len, f) == b.len;
-    if (f && fclose(f) != 0) ok = 0;
-    if (!ok || rename(tmp, g_file) != 0) log_line("pkg: list not saved");
+    if (!jb_save(&b, g_file)) log_line("pkg: list not saved");
     jb_free(&b);
 }
 
 static void load_locked(void)
 {
     g_n = 0;
-    FILE *f = fopen(g_file, "rb");
-    char *s = f ? calloc(1, JOBS_MAX_BYTES) : NULL;
-    if (s && fread(s, 1, JOBS_MAX_BYTES - 1, f) > 0) {
+    char *s = json_load(g_file);
+    if (s) {
         const char *p = json_get(s, "installs"), *item;
         char v[16];
         while (p && g_n < MAX_JOBS && (p = json_next(p, &item)) != NULL) {
@@ -762,7 +755,6 @@ static void load_locked(void)
         }
     }
     free(s);
-    if (f) fclose(f);
     log_line("pkg: %d record(s)", g_n);
 }
 

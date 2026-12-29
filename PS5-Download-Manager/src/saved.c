@@ -10,7 +10,6 @@
 #include <strings.h>
 #include <time.h>
 
-#define FILE_MAX  (4 * 1024 * 1024)
 
 typedef struct {
     int id;
@@ -47,15 +46,10 @@ static void write_records(jb_t *b, int live)
 
 static void save_locked(void)
 {
-    char tmp[FS_PATH_MAX + 40];
     jb_t b;
     jb_init(&b);
     write_records(&b, 0);
-    snprintf(tmp, sizeof(tmp), "%s.tmp", g_file);
-    FILE *f = b.failed ? NULL : fopen(tmp, "wb");
-    int ok = f && fwrite(b.buf, 1, b.len, f) == b.len;
-    if (f && fclose(f) != 0) ok = 0;
-    if (!ok || rename(tmp, g_file) != 0) log_line("saved: not written");
+    if (!jb_save(&b, g_file)) log_line("saved: not written");
     jb_free(&b);
 }
 
@@ -115,10 +109,9 @@ void saved_init(const char *state_dir)
     g_n = 0;
     g_next = 1;
     snprintf(g_file, sizeof(g_file), "%s/saved.json", state_dir);
-    FILE *f = fopen(g_file, "rb");
-    char *s = f ? calloc(1, FILE_MAX) : NULL;
+    char *s = json_load(g_file);
     char *url = malloc(HTTP_URL_MAX), *note = malloc(SAVED_NOTE_MAX + 1);
-    if (s && url && note && fread(s, 1, FILE_MAX - 1, f) > 0) {
+    if (s && url && note) {
         const char *p = json_get(s, "saved"), *item;
         g_next = (int)json_num(s, "next_id", 1);
         while (p && g_n < SAVED_MAX && (p = json_next(p, &item)) != NULL) {
@@ -141,7 +134,6 @@ void saved_init(const char *state_dir)
     free(url);
     free(note);
     free(s);
-    if (f) fclose(f);
     log_line("saved: %d link(s)", g_n);
     pthread_mutex_unlock(&g_lock);
 }
