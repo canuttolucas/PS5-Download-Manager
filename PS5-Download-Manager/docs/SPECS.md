@@ -252,7 +252,6 @@ HTTP on port 8130 (`web.c`). Bodies are JSON. `/api/` answers only the page itse
 | `GET /` | The page |
 | `GET /ping` | `ps5dm-ok`, with `Access-Control-Allow-Origin: *` |
 | `GET /ping.gif` | A 1×1 GIF, for the start page's image check |
-| `GET /art/<theme>.jpg?b=<build>`, `GET /art/cartucho.png?b=<build>` | One theme's art, from `web/art/`, sent with `max-age` of a year: the build in the address makes a new build fetch it again. Each ask is logged. As data URIs in the page's CSS they never showed on the PS5 (18 Dec) |
 | `GET /start`, `GET /ps5dm.appcache` | The tile's start page and its AppCache manifest, sent without `no-store` |
 | `GET /api/state` | Version, build, firmware, console language, uptime, downloads (id, name, folder, size, done, speed, connections, state, error), settings (with `torbox`: whether a key is saved), running file job, `catch`: null or `{state, download, left, error, host, files}`, and `torbox`: the magnet links waiting (`id`, `name`, `state` `adding`, `waiting`, `choose` or `failed`, `progress`, `size`, `error`, and `files` while it asks) |
 | `POST /api/downloads` | `{url, dir, name?, connections?, insecure?, cookie?, auth?, referer?, agent?}` (`insecure` defaults to true). Returns the new id. `400` when the URL is not http/https or the folder is outside the roots. |
@@ -341,6 +340,7 @@ GitHub releases on `canuttolucas/PS5-Download-Manager`. Upstream numbers its own
 
 ## Decisions
 
+- **2026-12-29: one look, the old Electric theme** (the fork's owner). The other seven and their pictures are gone, with the menu that chose one: they were 1.7 MB of the 3.4 MB payload.
 - **2026-12-26: a Console tab in this fork, on the home network only** (the fork's owner). Readings, opening and closing games, rest and power off, behind a PIN. Access from outside and a virtual controller were offered and left out. It bends the rule against closing other apps for the open game alone. The calls and layouts were checked against what other homebrew does with them (websrv, ps5-homeassistant, PlayBridge); no code was taken from it. Rest and power off through these calls were seen working by ps5-homeassistant on a PS5 Pro, 13.60.
 - **2026-12-26: the page is judged with the controller on the TV and a finger on the phone** (maintainer). Lists that poll are patched in place (`redraw()`), never emptied and drawn again: a new element drops the focus and loses a press in progress. Dangerous dialogs start the focus on the way out. Targets are at least 44 px on the phone and 56 px on the TV (48 in the header), and delete buttons stand apart, last.
 - **2026-12-20: files on exFAT and FAT32 are written in order** (maintainer, after issue 7). Downloads to a USB drive crawled and could not be paused or cancelled, and the space was taken by the `.part` file. Writing the parts where they go made the drive fill the file with zeros first. Connections now fetch 4 MiB chunks in order and wait to write them; the internal drive keeps the segments. This costs up to 4 MiB of memory per connection on those drives, against 1 MiB elsewhere.
