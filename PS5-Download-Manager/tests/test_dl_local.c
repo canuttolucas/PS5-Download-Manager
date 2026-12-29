@@ -542,6 +542,42 @@ static void test_dl_cancel_deletes_temporary_files(void)
     check(!exists_in_dl("game.bin.part") && !exists_in_dl("game.bin.part.json"), "cancel: temporary files deleted");
 }
 
+static char g_told[400];
+static int g_told_n, g_told_there;
+
+static void told_done(const char *path)
+{
+    g_told_n++;
+    g_told_there = access(path, F_OK) == 0 && !dl_has_file("nothing", 1, 0);   /* asking the queue must not lock up */
+    snprintf(g_told, sizeof(g_told), "%s", path);
+}
+
+static void test_dl_done_is_told_once_with_the_path_and_a_cancel_is_not(void)
+{
+    /* arrange */
+    char want[400];
+    g_told_n = 0;
+    dl_set_done(told_done);
+    server(1, 0, 0, 4000);
+    int stopped = add("/files/game.bin", 4);
+    wait_for(stopped, 1024 * 1024);
+    /* act */
+    dl_remove(stopped);
+    for (int i = 0; i < 500 && view(stopped).found; i++) sleep_ms(10);
+    int after_cancel = g_told_n;
+    server(1, 0, 0, 0);
+    int id = add("/files/game.bin", 4);
+    for (int i = 0; i < 1500 && !g_told_n; i++) sleep_ms(10);
+    sleep_ms(200);
+    dl_set_done(NULL);
+    /* assert */
+    snprintf(want, sizeof(want), "%s/game.bin", g_dl_dir);
+    check(!after_cancel, "done: a cancelled download is not told");
+    check(g_told_n == 1 && !strcmp(g_told, want) && g_told_there, "done: a finished one is told once, with its file in place");
+    dl_remove(id);
+    unlink(want);
+}
+
 static void hist_state(int id, char *state, char *path)
 {
     jb_t b;
@@ -1692,6 +1728,7 @@ static void (*const tests[])(void) = {
     test_dl_two_in_order_files_match,
     test_dl_three_links_third_waits,
     test_dl_first_makes_room_and_the_other_goes_on,
+    test_dl_done_is_told_once_with_the_path_and_a_cancel_is_not,
     test_dl_first_while_both_run_swaps_the_places,
     test_dl_pause_and_cancel_one_leave_the_other_running,
     test_dl_restart_with_two_running_goes_on_with_both,

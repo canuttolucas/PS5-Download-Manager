@@ -573,6 +573,81 @@ static void test_pkg_install_the_version_already_there_is_told_as_such(void)
     unlink(ps5);
 }
 
+/* Waits until the page is told text, for up to ms */
+static int comes(const char *text, int ms)
+{
+    for (int i = 0; i < ms / 20 && !says(pkg_json, text); i++) sleep_ms(20);
+    return says(pkg_json, text);
+}
+
+static void test_pkg_auto_install_waits_a_little_then_installs(void)
+{
+    /* arrange */
+    char game[400], update[400], other[400], junk[400], zip[400], file[400], err[200] = "";
+    snprintf(game, sizeof(game), "%s/auto-game.pkg", g_root);
+    snprintf(update, sizeof(update), "%s/auto-update.pkg", g_root);
+    snprintf(other, sizeof(other), "%s/auto-other.pkg", g_root);
+    snprintf(junk, sizeof(junk), "%s/auto-junk.pkg", g_root);
+    snprintf(zip, sizeof(zip), "%s/auto.zip", g_root);
+    snprintf(file, sizeof(file), "%s/pkg.json", g_root);
+    make_ps4(game, "Auto Game", "gd");
+    make_ps4(update, "Auto Game", "gp");
+    make_ps4(other, "Auto Other", "gd");
+    write_file(junk, "not a package", 13);
+    write_file(zip, "PK", 2);
+    unlink(file);
+    setenv("PS5DM_HOLD_MS", "2000", 1);
+    pkg_init(g_root);
+    /* act and assert: it can be taken off before it starts */
+    pkg_auto_install(other, 0);
+    check(says(pkg_json, "\"state\":\"waiting\"") && says(pkg_json, "\"starts_in\":2") && pkg_is_active() && pkg_busy_path(other),
+          "auto-install: it waits a little, and says for how long");
+    sleep_ms(900);
+    check(says(pkg_json, "\"state\":\"waiting\"") && pkg_remove(1) && !pkg_is_active(), "auto-install: taken off in the meantime, it does not start");
+    /* the update ended first, and its game while the update waited */
+    pkg_auto_install(update, 0);
+    sleep_ms(900);
+    pkg_auto_install(game, 1);
+    pkg_auto_install(game, 1);
+    check(says(pkg_json, "\"delete_after\":true") && says(pkg_json, "\"delete_after\":false"), "auto-install: the file goes after it only when that is set");
+    int game_first = 0;
+    for (int i = 0; i < 400 && pkg_is_active(); i++) {
+        sleep_ms(50);
+        game_first |= says(pkg_json, "\"id\":2,\"state\":\"done\"") && says(pkg_json, "\"id\":1,\"state\":\"waiting\"");
+    }
+    check(game_first && says(pkg_json, "\"id\":1,\"state\":\"done\"") && !says(pkg_json, "\"id\":3"), "auto-install: a game goes before its update, and once");
+    /* nobody is there to be told: the list and a notification say it */
+    pkg_auto_install(zip, 0);
+    check(!says(pkg_json, "\"id\":3"), "auto-install: what is not a package is left alone");
+    pkg_auto_install(junk, 0);
+    check(says(pkg_json, "\"id\":3,\"state\":\"failed\"") && says(pkg_json, "\"error\":\"bad\"") && stays(junk), "auto-install: a broken package goes on the list as failed");
+    check(truncate(other, 8LL << 40) == 0, "auto-install: a package bigger than the drive");
+    pkg_auto_install(other, 1);
+    check(comes("\"id\":4,\"state\":\"failed\"", 5000) && says(pkg_json, "\"error\":\"space\"") && stays(other), "auto-install: one that does not fit too");
+    /* asked for by hand while it waits: it starts at once */
+    unlink(other);
+    make_ps4(other, "Auto Other", "gd");
+    setenv("PS5DM_HOLD_MS", "60000", 1);
+    pkg_auto_install(other, 0);
+    check(pkg_install(other, 1, err, sizeof(err)) && comes("\"id\":5,\"state\":\"installing\"", 3000) && says(pkg_json, "\"delete_after\":true"),
+          "auto-install: asked for by hand too, it starts at once");
+    for (int i = 0; i < 200 && pkg_is_active(); i++) sleep_ms(50);
+    /* a restart in the middle of the wait does not lose it */
+    make_ps4(other, "Auto Other", "gd");
+    pkg_auto_install(other, 0);
+    pkg_stop();
+    pkg_init(g_root);
+    check(comes("\"id\":6,\"state\":\"done\"", 15000), "auto-install: one that waited goes on after a restart");
+    pkg_stop();
+    unsetenv("PS5DM_HOLD_MS");
+    unlink(game);
+    unlink(update);
+    unlink(other);
+    unlink(junk);
+    unlink(zip);
+    unlink(file);
+}
+
 int main(void)
 {
     char tmpl[] = "/tmp/ps5dm-pkg-XXXXXX", cmd[300];
@@ -591,6 +666,7 @@ int main(void)
     test_pkg_icon_from_package_and_game_folder_shown();
     test_pkg_check_a_game_installed_from_a_pkg_is_installed();
     test_pkg_install_the_version_already_there_is_told_as_such();
+    test_pkg_auto_install_waits_a_little_then_installs();
     test_exhistory_follows_the_files();
     snprintf(cmd, sizeof(cmd), "rm -rf '%s'", g_root);
     int r = system(cmd);

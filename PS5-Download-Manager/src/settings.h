@@ -38,8 +38,14 @@ void settings_set_torbox_default(int on);
 /* Changes and saves whether PKG files default to auto-delete after installation. */
 void settings_set_pkg_auto_delete(int on);
 
-/* Changes and saves whether finished PKG downloads auto-install after a countdown. */
+/* Changes and saves whether finished PKG downloads are installed by the payload itself. */
 void settings_set_pkg_auto_install(int on);
+
+/* 1 when a package that ends its download is to be installed by itself. */
+int settings_pkg_auto_install(void);
+
+/* 1 when a package's file is to be deleted after its installation. */
+int settings_pkg_auto_delete(void);
 
 /* Copies the PIN of the Console tab ("" for none). Returns 1 when there is one. */
 int settings_console_pin(char *out, size_t n);

@@ -47,6 +47,10 @@ int pkg_check(const char *path, jb_t *b, char *err, size_t errn);
 /* Queues a package for the PS5's own installer. delete_after=1 removes the file after completion. Returns 0 with err set. */
 int pkg_install(const char *path, int delete_after, char *err, size_t errn);
 
+/* A download ended as path, with auto-install on. A package is queued, to start a few seconds later so that the page
+ * can take it off; one that cannot be read goes on the list as failed. Anything else is left alone. */
+void pkg_auto_install(const char *path, int delete_after);
+
 /* Called after a package file is deleted on completion (same callback as fs_set_changed). */
 void pkg_set_changed(void (*fn)(const char *from, const char *to));
 

@@ -183,6 +183,12 @@ static void path_changed(const char *from, const char *to)
     pkg_path_changed(from, to);
 }
 
+/* Auto-install is done here and not by the page, so that it needs no page open (the fork's owner, 29 Dec) */
+static void downloaded(const char *path)
+{
+    if (settings_pkg_auto_install()) pkg_auto_install(path, settings_pkg_auto_delete());
+}
+
 /* An update waits while the console works */
 static int console_busy(void)
 {
@@ -254,8 +260,10 @@ int main(void)
     saved_init(STATE_DIR);
     exhist_init(STATE_DIR);
     dl_set_page_opener(open_page);
-    if (!dl_init(STATE_DIR)) log_line("main: the download queue did not start");
+    dl_set_done(downloaded);
+    /* Before the downloads: one that goes on and ends at once may be a package to install */
     if (!pkg_init(STATE_DIR)) log_line("main: the package installer did not start");
+    if (!dl_init(STATE_DIR)) log_line("main: the download queue did not start");
     if (!tb_init(STATE_DIR)) log_line("main: TorBox did not start");
     if (!console_init(power_busy)) log_line("main: the Console tab did not start");
     log_step("starting the page");

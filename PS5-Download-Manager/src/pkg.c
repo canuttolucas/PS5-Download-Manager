@@ -38,6 +38,7 @@
 #define OLD_ERROR_MS   10000     /* the error of an earlier try may still be there this long */
 #define GONE_MS        5000      /* an update whose bytes were all in, and whose record is gone this long, is installed */
 #define PLAYABLE_MS    5000      /* "playable" at 100% stayed so for 30 s on PS5 14.42 (26 Dec); 5 s confirms completion promptly */
+#define AUTO_HOLD_MS   10000     /* a package installed by itself can be taken off the list this long before it starts */
 #define ROOM_MARGIN    (512LL * 1024 * 1024)  /* left free on the console after an installation */
 
 typedef struct {
@@ -69,6 +70,7 @@ typedef struct {
     int known, moved, full;      /* `before` was asked for; this installation was seen going on, and with all its bytes in */
     progress_t before, last;     /* what the PS5 said before this installation, and the last time */
     int delete_after, deleted;   /* remove the file after P_DONE */
+    long long hold;              /* waiting: not handed over before this; 0 for at once */
 } job_t;
 
 typedef struct {
@@ -697,6 +699,22 @@ static int stuck(const job_t *j)
     return j->state == P_INSTALLING && j->changed && now_ms() - j->changed >= stale_ms();
 }
 
+static long long hold_ms(void)
+{
+#ifndef __PROSPERO__
+    const char *e = getenv("PS5DM_HOLD_MS");
+    if (e) return atoll(e);
+#endif
+    return AUTO_HOLD_MS;
+}
+
+/* How long a waiting package is still held, 0 for not */
+static long long held_for(const job_t *j)
+{
+    long long left = j->state == P_WAITING && j->hold ? j->hold - now_ms() : 0;
+    return left > 0 ? left : 0;
+}
+
 static void jobs_json(jb_t *b, int newest_first)
 {
     jb_printf(b, "\"installs\":[");
@@ -706,7 +724,7 @@ static void jobs_json(jb_t *b, int newest_first)
         info_json(b, j->path, &j->info);
         jb_printf(b, ",\"time\":%lld,\"got\":%lld,\"total\":%lld,\"code\":%lld,\"patch\":%s,\"stuck\":%s,",
                   j->time, j->got, j->total, (long long)j->code, j->patch ? "true" : "false", stuck(j) ? "true" : "false");
-        jb_printf(b, "\"delete_after\":%s,\"deleted\":%s,\"error\":", j->delete_after ? "true" : "false", j->deleted ? "true" : "false");
+        jb_printf(b, "\"starts_in\":%lld,\"delete_after\":%s,\"deleted\":%s,\"error\":", (held_for(j) + 999) / 1000, j->delete_after ? "true" : "false", j->deleted ? "true" : "false");
         jb_str(b, j->error);
         jb_printf(b, "}");
     }
@@ -761,6 +779,12 @@ static void load_locked(void)
     log_line("pkg: %d record(s)", g_n);
 }
 
+static int is_pkg_name(const char *name)
+{
+    const char *dot = strrchr(name, '.');
+    return dot && (!strcasecmp(dot, ".pkg") || !strcasecmp(dot, ".fpkg"));
+}
+
 static const char *file_name(const job_t *j)
 {
     return strrchr(j->path, '/') + 1;
@@ -783,6 +807,20 @@ static int rank(const job_t *j)
     return !strcmp(j->info.kind, "game") ? 0 : !strcmp(j->info.kind, "update") ? 1 : 2;
 }
 
+static int goes_before(const job_t *a, const job_t *b)
+{
+    return a->info.title_id[0] && !strcmp(a->info.title_id, b->info.title_id) && rank(a) < rank(b);
+}
+
+/* 1 for one that has to wait: it is held, or what goes before it is (its game ended the download after it) */
+static int held_locked(const job_t *j)
+{
+    if (held_for(j)) return 1;
+    for (int i = 0; i < g_n; i++)
+        if (held_for(&g_jobs[i]) && goes_before(&g_jobs[i], j)) return 1;
+    return 0;
+}
+
 /* The one being installed, or else the next: the oldest waiting, but a game goes before its own
  * updates, and these before its DLC */
 static job_t *current_locked(void)
@@ -791,8 +829,8 @@ static job_t *current_locked(void)
     for (int i = 0; i < g_n; i++) {
         job_t *j = &g_jobs[i];
         if (j->state == P_INSTALLING) return j;
-        if (j->state != P_WAITING) continue;
-        if (!next || (j->info.title_id[0] && !strcmp(j->info.title_id, next->info.title_id) && rank(j) < rank(next))) next = j;
+        if (j->state != P_WAITING || held_locked(j)) continue;
+        if (!next || goes_before(j, next)) next = j;
     }
     return next;
 }
@@ -1043,6 +1081,41 @@ int pkg_check(const char *path, jb_t *b, char *err, size_t errn)
     return 1;
 }
 
+/* The record of path that is waiting or being installed, or NULL */
+static job_t *open_at_locked(const char *path)
+{
+    for (int i = 0; i < g_n; i++)
+        if (open_job(&g_jobs[i]) && !strcmp(g_jobs[i].path, path)) return &g_jobs[i];
+    return NULL;
+}
+
+/* Puts a package at the end of the queue, not to start for hold ms. NULL when the list is full of open ones. */
+static job_t *queue_locked(const char *real, const pkg_info_t *info, int delete_after, long long hold)
+{
+    int max = 0;
+    for (int i = 0; i < g_n; i++)
+        if (g_jobs[i].id > max) max = g_jobs[i].id;
+    /* Full: the oldest one that ended makes room */
+    for (int i = 0; g_n == MAX_JOBS && i < g_n; i++) {
+        if (open_job(&g_jobs[i])) continue;
+        g_n--;
+        memmove(&g_jobs[i], &g_jobs[i + 1], sizeof(g_jobs[0]) * (size_t)(g_n - i));
+    }
+    if (g_n == MAX_JOBS) return NULL;
+    job_t *j = &g_jobs[g_n++];
+    memset(j, 0, sizeof(*j));
+    j->id = max + 1;
+    snprintf(j->path, sizeof(j->path), "%s", real);
+    j->info = *info;
+    j->time = (long long)time(NULL);
+    j->delete_after = delete_after ? 1 : 0;
+    j->hold = hold > 0 ? now_ms() + hold : 0;
+    log_line("pkg: queued %s (%s, %s, %lld bytes%s%s)", file_name(j), info->kind, info->content_id, info->size,
+             j->delete_after ? ", delete after" : "", j->hold ? ", by itself in a moment" : "");
+    save_locked();
+    return j;
+}
+
 int pkg_install(const char *path, int delete_after, char *err, size_t errn)
 {
     char real[FS_PATH_MAX];
@@ -1058,34 +1131,40 @@ int pkg_install(const char *path, int delete_after, char *err, size_t errn)
         return 0;
     }
     pthread_mutex_lock(&g_lock);
-    int max = 0, there = 0;
-    for (int i = 0; i < g_n; i++) {
-        if (g_jobs[i].id > max) max = g_jobs[i].id;
-        there |= open_job(&g_jobs[i]) && !strcmp(g_jobs[i].path, real);
-    }
-    /* Full: the oldest one that ended makes room */
-    for (int i = 0; !there && g_n == MAX_JOBS && i < g_n; i++) {
-        if (open_job(&g_jobs[i])) continue;
-        g_n--;
-        memmove(&g_jobs[i], &g_jobs[i + 1], sizeof(g_jobs[0]) * (size_t)(g_n - i));
-    }
-    int ok = !there && g_n < MAX_JOBS;
-    if (ok) {
-        job_t *j = &g_jobs[g_n++];
-        memset(j, 0, sizeof(*j));
-        j->id = max + 1;
-        snprintf(j->path, sizeof(j->path), "%s", real);
-        j->info = info;
-        j->time = (long long)time(NULL);
+    job_t *j = open_at_locked(real);
+    int there = j != NULL, ok = 1;
+    if (j && held_for(j)) {
+        j->hold = 0;
         j->delete_after = delete_after ? 1 : 0;
-        log_line("pkg: queued %s (%s, %s, %lld bytes%s)", file_name(j), info.kind, info.content_id, info.size,
-                 j->delete_after ? ", delete after" : "");
+        log_line("pkg: %s starts now, as asked", file_name(j));
         save_locked();
-    } else {
+    } else if (j || !queue_locked(real, &info, delete_after, 0)) {
         snprintf(err, errn, there ? "this package is already being installed" : "the list is full");
+        ok = 0;
     }
     pthread_mutex_unlock(&g_lock);
     return ok;
+}
+
+/* Nobody may be looking, so whatever keeps the package from being installed ends on the list and in a notification.
+ * The room is looked at when its turn comes. */
+void pkg_auto_install(const char *path, int delete_after)
+{
+    char real[FS_PATH_MAX], err[192] = "";
+    pkg_info_t info;
+    if (!is_pkg_name(path)) return;
+    if (!fs_resolve(path, real, sizeof(real))) {
+        log_line("pkg: a finished package was not found in the allowed drives");
+        return;
+    }
+    int good = pkg_read(real, &info, err, sizeof(err));
+    pthread_mutex_lock(&g_lock);
+    job_t *j = open_at_locked(real) ? NULL : queue_locked(real, &info, delete_after && good, good ? hold_ms() : 0);
+    if (j && !good) {
+        log_line("pkg: %s: %s", file_name(j), err);
+        finish_locked(j, P_FAILED, "bad", 0);
+    } else if (!j) log_line("pkg: %s was not queued by itself: on the list already, or the list is full", strrchr(real, '/') + 1);
+    pthread_mutex_unlock(&g_lock);
 }
 
 int pkg_remove(int id)
@@ -1105,7 +1184,8 @@ int pkg_remove(int id)
 int pkg_is_active(void)
 {
     pthread_mutex_lock(&g_lock);
-    int on = current_locked() != NULL;
+    int on = 0;
+    for (int i = 0; i < g_n && !on; i++) on = open_job(&g_jobs[i]);
     pthread_mutex_unlock(&g_lock);
     return on;
 }
@@ -1168,12 +1248,6 @@ void pkg_json(jb_t *b)
 }
 
 /* ---------- looking for packages ---------- */
-
-static int is_pkg_name(const char *name)
-{
-    const char *dot = strrchr(name, '.');
-    return dot && (!strcasecmp(dot, ".pkg") || !strcasecmp(dot, ".fpkg"));
-}
 
 static void scan_dir(const char *dir, int depth, int *left)
 {

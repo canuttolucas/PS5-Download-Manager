@@ -192,6 +192,7 @@ static long long g_starts;
 static pthread_t g_look;
 static int g_look_busy, g_look_joinable;
 static int (*g_open_page)(int id);
+static void (*g_done)(const char *path);
 
 /* ---------------------------------------------------------------- helpers */
 
@@ -2275,6 +2276,7 @@ static void run(dl_t *d)
         pthread_mutex_unlock(&g_lock);
         log_line("dl %d: done: %s", d->id, final_path);
         notify_ps5(ui_text(UI_DL_DONE), d->name);
+        if (g_done) g_done(final_path);
         return;
     }
     save_part(d);
@@ -2644,6 +2646,11 @@ void dl_set_page(int id, const char *page)
 void dl_set_page_opener(int (*open)(int id))
 {
     g_open_page = open;
+}
+
+void dl_set_done(void (*fn)(const char *path))
+{
+    g_done = fn;
 }
 
 int dl_get_url(int id, char *url, size_t n, int *insecure)

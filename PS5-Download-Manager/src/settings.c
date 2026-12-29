@@ -23,7 +23,7 @@ static char g_key[SETTINGS_KEY_MAX];  /* the TorBox key: saved, never sent to th
 static char g_pin[SETTINGS_PIN_MAX];  /* of the Console tab: saved, never sent to the page */
 static int g_tb_default;              /* 1 when pasted links go through TorBox by default */
 static int g_pkg_auto_delete;         /* 1 when installed PKGs default to auto-delete */
-static int g_pkg_auto_install;        /* 1 when finished PKG downloads auto-install after a countdown */
+static int g_pkg_auto_install;        /* 1 when finished PKG downloads are installed by themselves */
 static long long g_support_after;     /* seconds: the support balloon waits until then */
 
 /* secret: the file, with the key; otherwise /api/state, which only says whether there is one */
@@ -177,6 +177,22 @@ void settings_set_torbox_key(const char *key)
     save_locked();
     pthread_mutex_unlock(&g_lock);
     log_line("settings: TorBox key %s", key[0] ? "saved" : "removed");
+}
+
+int settings_pkg_auto_install(void)
+{
+    pthread_mutex_lock(&g_lock);
+    int on = g_pkg_auto_install;
+    pthread_mutex_unlock(&g_lock);
+    return on;
+}
+
+int settings_pkg_auto_delete(void)
+{
+    pthread_mutex_lock(&g_lock);
+    int on = g_pkg_auto_delete;
+    pthread_mutex_unlock(&g_lock);
+    return on;
 }
 
 int settings_console_pin(char *out, size_t n)

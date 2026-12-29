@@ -92,13 +92,14 @@ static void test_settings_pkg_auto_install_and_delete_survive_restart(void)
     settings_init(g_root);
     /* assert */
     check(settings_say("\"pkg_auto_install\":true"), "pkg auto-install survives a restart");
+    check(settings_pkg_auto_install() && settings_pkg_auto_delete(), "and the payload reads both");
     check(settings_say("\"pkg_auto_delete\":true"), "pkg auto-delete survives a restart");
     /* act */
     settings_set_pkg_auto_install(0);
     settings_set_pkg_auto_delete(0);
     settings_init(g_root);
     /* assert */
-    check(settings_say("\"pkg_auto_install\":false"), "pkg auto-install turns off and survives a restart");
+    check(settings_say("\"pkg_auto_install\":false") && !settings_pkg_auto_install(), "pkg auto-install turns off and survives a restart");
     check(settings_say("\"pkg_auto_delete\":false"), "pkg auto-delete turns off and survives a restart");
 }
 

@@ -45,6 +45,9 @@ void dl_set_page(int id, const char *page);
  * only announced when open returns 0. */
 void dl_set_page_opener(int (*open)(int id));
 
+/* Called with the whole path of each download that ends, from the download's own thread. */
+void dl_set_done(void (*fn)(const char *path));
+
 /* The page a paused or failed download came from, or else its link, and whether it takes any certificate. Returns 1 if there is one. */
 int dl_get_url(int id, char *url, size_t n, int *insecure);
 
