@@ -221,6 +221,7 @@ select option { background: #0f172a; color: #f1f5ff; }
   padding: 8px 10px 8px 14px; margin: 0 0 8px; border-color: rgba(56, 189, 248, .42);
   background: linear-gradient(135deg, rgba(0, 112, 243, .22), transparent), var(--bg-deep);
   backdrop-filter: none; -webkit-backdrop-filter: none;
+  box-shadow: 0 0 0 8px var(--bg-deep);   /* closes the gaps between them */
 }
 .stick .row { gap: 8px; flex-wrap: nowrap; }
 .stick .card:first-child, .stick .card[hidden] + .card { margin-top: 8px; }
@@ -730,7 +731,7 @@ select + .hint { margin-top: 8px; }
       <div class="row"><div class="grow" id="job-text"></div><button class="btn small danger" id="job-cancel" data-t="cancel"></button><button class="x" id="job-x" type="button" data-a="support_close">×</button></div>
       <div class="bar" id="job-bar"><div></div></div>
     </div>
-    <div id="notices" role="status"></div>
+    <div id="notices" aria-live="polite" aria-relevant="additions"></div>
   </div>
   <div class="upd-toast" id="upd-bar" role="status" hidden><p id="upd-text"></p><button class="btn primary small" id="upd-go" data-t="upd_now"></button><button class="x" id="upd-x" type="button" data-a="support_close">×</button></div>
   <div class="upd-toast love" id="sup-bar" role="status" hidden><p data-t="sup_text"></p><button class="btn primary small" id="sup-go" data-t="support_btn"></button><button class="x" id="sup-x" type="button" data-a="support_close">×</button></div>
@@ -1053,7 +1054,7 @@ const I18N = {
     con_e_closed: "This game is not open any more.",
     options: "Options", limit_hint: "It is for all downloads together.", offline_since: "The PS5 has not answered since {time}. What you see here may have changed. Trying again…",
     e_unsure: "The PS5 took too long to answer. Look at the list before trying again: it may have been done.", pkg_e_bad: "The file is damaged or is not a PKG. Download it again.",
-    nt_starts: "{name}: installs in {s} s", nt_not: "Do not install", nt_installing: "Installing {name}", nt_installed: "{name} is installed.", nt_not_installed: "{name} was not installed.",
+    nt_starts: "{name}: installs in {s} s", nt_not: "Do not install", nt_queued: "Waiting to be installed: {name}", nt_installing: "Installing {name}", nt_installed: "{name} is installed.", nt_not_installed: "{name} was not installed.",
     nt_ended: "{name} finished downloading.", nt_see: "See", show_all: "Show all ({n})", show_less: "Show fewer", con_unnamed: "No name", a11y_nav: "Sections", a11y_lang: "Language", a11y_down: "Scroll down",
     lang_name: "English",
   },
@@ -1183,7 +1184,7 @@ const I18N = {
     con_e_firmware: "Este firmware não oferece essa função.", con_e_gone: "Este jogo não está instalado.", con_e_closed: "Este jogo não está mais aberto.",
     options: "Opções", limit_hint: "Vale para todos os downloads juntos.", offline_since: "O PS5 não responde desde {time}. O que aparece aqui pode ter mudado. Tentando de novo…",
     e_unsure: "O PS5 demorou demais para responder. Confira a lista antes de tentar de novo: pode ter dado certo.", pkg_e_bad: "O arquivo está corrompido ou não é um PKG. Baixe de novo.",
-    nt_starts: "{name}: instala em {s} s", nt_not: "Não instalar", nt_installing: "Instalando {name}", nt_installed: "{name} foi instalado.", nt_not_installed: "{name} não foi instalado.",
+    nt_starts: "{name}: instala em {s} s", nt_not: "Não instalar", nt_queued: "Na fila para instalar: {name}", nt_installing: "Instalando {name}", nt_installed: "{name} foi instalado.", nt_not_installed: "{name} não foi instalado.",
     nt_ended: "{name} terminou de baixar.", nt_see: "Ver", show_all: "Mostrar todos ({n})", show_less: "Mostrar menos", con_unnamed: "Sem nome", a11y_nav: "Seções", a11y_lang: "Idioma", a11y_down: "Rolar para baixo",
     lang_name: "Português",
   },
@@ -1314,7 +1315,7 @@ const I18N = {
     con_e_closed: "Este juego ya no está abierto.",
     options: "Opciones", limit_hint: "Vale para todas las descargas juntas.", offline_since: "La PS5 no responde desde las {time}. Lo que ves aquí puede haber cambiado. Reintentando…",
     e_unsure: "La PS5 tardó demasiado en responder. Mira la lista antes de reintentar: puede que se haya hecho.", pkg_e_bad: "El archivo está dañado o no es un PKG. Descárgalo de nuevo.",
-    nt_starts: "{name}: se instala en {s} s", nt_not: "No instalar", nt_installing: "Instalando {name}", nt_installed: "{name} está instalado.", nt_not_installed: "{name} no se instaló.",
+    nt_starts: "{name}: se instala en {s} s", nt_not: "No instalar", nt_queued: "En cola para instalar: {name}", nt_installing: "Instalando {name}", nt_installed: "{name} está instalado.", nt_not_installed: "{name} no se instaló.",
     nt_ended: "{name} terminó de descargarse.", nt_see: "Ver", show_all: "Mostrar todo ({n})", show_less: "Mostrar menos", con_unnamed: "Sin nombre", a11y_nav: "Secciones", a11y_lang: "Idioma", a11y_down: "Bajar",
     lang_name: "Español",
   },
@@ -1446,7 +1447,7 @@ const I18N = {
     con_e_closed: "Ce jeu n'est plus ouvert.",
     options: "Options", limit_hint: "Elle vaut pour tous les téléchargements ensemble.", offline_since: "La PS5 ne répond plus depuis {time}. Ce qui s'affiche ici a pu changer. Nouvel essai…",
     e_unsure: "La PS5 a mis trop de temps à répondre. Regardez la liste avant de réessayer : c'est peut-être fait.", pkg_e_bad: "Le fichier est endommagé ou n'est pas un PKG. Téléchargez-le à nouveau.",
-    nt_starts: "{name} : installation dans {s} s", nt_not: "Ne pas installer", nt_installing: "Installation de {name}", nt_installed: "{name} est installé.", nt_not_installed: "{name} n'a pas été installé.",
+    nt_starts: "{name} : installation dans {s} s", nt_not: "Ne pas installer", nt_queued: "En attente d'installation : {name}", nt_installing: "Installation de {name}", nt_installed: "{name} est installé.", nt_not_installed: "{name} n'a pas été installé.",
     nt_ended: "{name} est téléchargé.", nt_see: "Voir", show_all: "Tout afficher ({n})", show_less: "Afficher moins", con_unnamed: "Sans nom", a11y_nav: "Sections", a11y_lang: "Langue", a11y_down: "Descendre",
     lang_name: "Français",
   },
@@ -1578,7 +1579,7 @@ const I18N = {
     con_e_closed: "Dieses Spiel ist nicht mehr geöffnet.",
     options: "Optionen", limit_hint: "Es gilt für alle Downloads zusammen.", offline_since: "Die PS5 antwortet seit {time} nicht. Was hier steht, kann sich geändert haben. Neuer Versuch…",
     e_unsure: "Die PS5 hat zu lange gebraucht. Sieh in der Liste nach, bevor du es erneut versuchst: Es kann geklappt haben.", pkg_e_bad: "Die Datei ist beschädigt oder kein PKG. Lade sie erneut herunter.",
-    nt_starts: "{name}: wird in {s} s installiert", nt_not: "Nicht installieren", nt_installing: "{name} wird installiert", nt_installed: "{name} ist installiert.", nt_not_installed: "{name} wurde nicht installiert.",
+    nt_starts: "{name}: wird in {s} s installiert", nt_not: "Nicht installieren", nt_queued: "Wartet auf die Installation: {name}", nt_installing: "{name} wird installiert", nt_installed: "{name} ist installiert.", nt_not_installed: "{name} wurde nicht installiert.",
     nt_ended: "{name} ist heruntergeladen.", nt_see: "Ansehen", show_all: "Alle anzeigen ({n})", show_less: "Weniger anzeigen", con_unnamed: "Ohne Namen", a11y_nav: "Bereiche", a11y_lang: "Sprache",
     a11y_down: "Nach unten",
     lang_name: "Deutsch",
@@ -1709,7 +1710,7 @@ const I18N = {
     con_e_firmware: "В этой прошивке такой функции нет.", con_e_gone: "Эта игра не установлена.", con_e_closed: "Эта игра уже не открыта.",
     options: "Параметры", limit_hint: "Действует на все загрузки вместе.", offline_since: "PS5 не отвечает с {time}. То, что показано здесь, могло измениться. Повторяем…",
     e_unsure: "PS5 слишком долго не отвечала. Проверьте список перед повтором: возможно, всё получилось.", pkg_e_bad: "Файл повреждён или это не PKG. Скачайте его снова.", nt_starts: "{name}: установка через {s} с",
-    nt_not: "Не устанавливать", nt_installing: "Устанавливается {name}", nt_installed: "{name}: установлено.", nt_not_installed: "{name}: не установлено.", nt_ended: "{name}: загрузка завершена.", nt_see: "Открыть",
+    nt_not: "Не устанавливать", nt_queued: "В очереди на установку: {name}", nt_installing: "Устанавливается {name}", nt_installed: "{name}: установлено.", nt_not_installed: "{name}: не установлено.", nt_ended: "{name}: загрузка завершена.", nt_see: "Открыть",
     show_all: "Показать все ({n})", show_less: "Показать меньше", con_unnamed: "Без названия", a11y_nav: "Разделы", a11y_lang: "Язык", a11y_down: "Прокрутить вниз",
     lang_name: "Русский",
   },
@@ -1834,7 +1835,7 @@ const I18N = {
     con_off_text: "本体で電源を入れ、ジェイルブレイクをやり直す必要があります。", con_off_game: "{name} の保存していない進行状況は失われます。", con_e_working: "PS5 は前の要求を実行中です。", con_e_firmware: "このファームウェアでは使えません。", con_e_gone: "このゲームはインストールされていません。",
     con_e_closed: "このゲームはもう起動していません。",
     options: "オプション", limit_hint: "すべてのダウンロードの合計に適用されます。", offline_since: "{time} から PS5 が応答していません。ここの表示は変わっている可能性があります。再試行中…", e_unsure: "PS5 の応答に時間がかかりすぎました。もう一度試す前にリストを確認してください。完了している可能性があります。",
-    pkg_e_bad: "ファイルが壊れているか、PKG ではありません。もう一度ダウンロードしてください。", nt_starts: "{name}: {s} 秒後にインストールします", nt_not: "インストールしない", nt_installing: "{name} をインストール中", nt_installed: "{name} をインストールしました。",
+    pkg_e_bad: "ファイルが壊れているか、PKG ではありません。もう一度ダウンロードしてください。", nt_starts: "{name}: {s} 秒後にインストールします", nt_not: "インストールしない", nt_queued: "インストール待ち: {name}", nt_installing: "{name} をインストール中", nt_installed: "{name} をインストールしました。",
     nt_not_installed: "{name} はインストールされませんでした。", nt_ended: "{name} のダウンロードが完了しました。", nt_see: "見る", show_all: "すべて表示（{n}）", show_less: "表示を減らす", con_unnamed: "名称なし", a11y_nav: "セクション", a11y_lang: "言語",
     a11y_down: "下へスクロール",
     lang_name: "日本語",
@@ -1890,6 +1891,7 @@ function fmtBytes(n) {
   return fmtNum(v, i === 0 || v >= 100 ? 0 : v >= 10 ? 1 : 2) + " " + u[i];
 }
 function fmtNum(v, digits) {
+  if (!window.Intl) return v.toFixed(digits);
   if (!numFmt[digits]) numFmt[digits] = new Intl.NumberFormat(locale, { minimumFractionDigits: digits, maximumFractionDigits: digits, useGrouping: false });
   return numFmt[digits].format(v);
 }
@@ -1904,10 +1906,14 @@ function fmtTime(s) {
   return (h ? h + ":" + String(m).padStart(2, "0") : m) + ":" + String(x).padStart(2, "0");
 }
 function fmtDate(at) {
+  const d = new Date(at * 1000);
+  if (isNaN(d)) return "–";
+  if (!window.Intl) return d.toLocaleDateString() + " " + fmtClock(d.getTime());
   if (!dateFmt) dateFmt = new Intl.DateTimeFormat(locale, { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" });
-  return dateFmt.format(new Date(at * 1000));
+  return dateFmt.format(d);
 }
 function fmtClock(ms) {
+  if (!window.Intl) { const d = new Date(ms); return d.getHours() + ":" + String(d.getMinutes()).padStart(2, "0"); }
   if (!timeFmt) timeFmt = new Intl.DateTimeFormat(locale, { hour: "2-digit", minute: "2-digit" });
   return timeFmt.format(new Date(ms));
 }
@@ -2533,7 +2539,10 @@ function scrollToEl(node) {
 let polling = null, pollAgain = false;
 function poll() {
   pollAgain = true;
-  if (!polling) polling = (async function () { while (pollAgain) { pollAgain = false; await pollOnce(); } polling = null; })();
+  if (!polling) polling = (async function () {
+    /* Something the page cannot draw must not end the asking: the next answer may be fine */
+    try { while (pollAgain) { pollAgain = false; await pollOnce(); } } catch (e) { console.error(e); } finally { polling = null; }
+  })();
   return polling;
 }
 /* No answer from the PS5. One slow answer is no news. Counted from the end of the first failure: a second question
@@ -3198,8 +3207,16 @@ function renderNotices() {
       list.appendChild(n.box);
     }
   });
+  const queue = pkgData.installs.filter(function (p) { return p.state === "waiting" && !(p.starts_in > 0); }).reverse();
+  if (queue.length && tab !== "pkg") {
+    const name = (queue[0].name || baseName(queue[0].path)) + (queue.length > 1 ? " " + t("and_more", { n: queue.length - 1 }) : "");
+    list.appendChild(noticeRow("queue", t("nt_queued", { name: name })).add(t("nt_see"), function () { showTab("pkg"); }).box);
+  }
+  /* On a phone they would cover the page: the newest one, and the others as it is closed */
+  let room = window.matchMedia("(max-width: 900px)").matches ? 1 : NEWS_MAX;
   news.slice().reverse().forEach(function (x) {
     let n;
+    if (!room) return;
     if (x.kind === "ended") {
       const h = historyData.find(function (y) { return y.id === x.id; });
       if (!h || h.state !== "done") return;   /* moved out of sight, deleted or forgotten since */
@@ -3212,6 +3229,7 @@ function renderNotices() {
       if (x.del) n.add(t("pkg_delete"), function () { dropNews(x.key); deletePkg(x.del); });
       else n.add(t("nt_see"), function () { dropNews(x.key); showTab("pkg"); });
     }
+    room--;
     list.appendChild(n.close().box);
   });
   redraw($("notices"), list);
@@ -3275,8 +3293,10 @@ async function loadPkg() {
     knownPkgEnd[p.id] = true;
     if (!known || known[p.id] || tab === "pkg") return;
     const name = p.name || baseName(p.path), same = p.error === "same", ok = p.state === "done" || same;
-    addNews({ key: "end" + p.id, kind: ok ? "good" : "bad", del: ok && !p.deleted && !p.delete_after ? p.path : "",
-      text: t(ok ? "nt_installed" : "nt_not_installed", { name: name }) + (p.error ? " " + pkgErr(p) : "") });
+    /* "unknown" is not a failure: the PS5 may have installed it, and the page must not say otherwise */
+    const said = p.state === "unknown" ? name + ":" : t(ok ? "nt_installed" : "nt_not_installed", { name: name });
+    addNews({ key: "end" + p.id, kind: ok ? "good" : p.state === "unknown" ? "" : "bad", del: ok && !p.deleted && !p.delete_after ? p.path : "",
+      text: said + (p.error ? " " + pkgErr(p) : "") });
   });
   const now = JSON.stringify(pkgData);
   if (now !== pkgShown) { pkgShown = now; renderPkg(); }
