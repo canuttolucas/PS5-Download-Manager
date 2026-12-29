@@ -135,7 +135,7 @@ int fs_resolve_new(const char *path, char *out, size_t n)
     return k > 0 && (size_t)k < n;
 }
 
-int fs_is_root(const char *resolved)
+static int is_root(const char *resolved)
 {
     char real[PATH_MAX];
     ensure_roots();
@@ -225,7 +225,7 @@ int fs_list_json(const char *path, jb_t *b, char *err, size_t errn)
     if (list) qsort(list, (size_t)n, sizeof(*list), entry_cmp);
     jb_printf(b, "{\"path\":");
     jb_str(b, dir);
-    jb_printf(b, ",\"root\":%s,\"entries\":[", fs_is_root(dir) ? "true" : "false");
+    jb_printf(b, ",\"root\":%s,\"entries\":[", is_root(dir) ? "true" : "false");
     for (int i = 0; i < n; i++) {
         jb_printf(b, "%s{\"name\":", i ? "," : "");
         jb_str(b, list[i].name);
@@ -261,7 +261,7 @@ int fs_rename(const char *path, const char *name, char *err, size_t errn)
 {
     char src[FS_PATH_MAX], dst[FS_PATH_MAX * 2];
     struct stat st;
-    if (!fs_resolve(path, src, sizeof(src)) || fs_is_root(src)) {
+    if (!fs_resolve(path, src, sizeof(src)) || is_root(src)) {
         snprintf(err, errn, "this item cannot be renamed");
         return 0;
     }
@@ -552,7 +552,7 @@ static int job_start(int op, const char *const *paths, int n, const char *to, ch
             snprintf(err, errn, "an item is outside the allowed drives");
             return 0;
         }
-        if (op != JOB_COPY && fs_is_root(resolved)) {
+        if (op != JOB_COPY && is_root(resolved)) {
             snprintf(err, errn, "a drive itself cannot be moved or deleted");
             return 0;
         }

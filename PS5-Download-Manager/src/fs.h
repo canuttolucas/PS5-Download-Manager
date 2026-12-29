@@ -24,9 +24,6 @@ int fs_resolve(const char *path, char *out, size_t n);
  * valid. Returns 1 on success. */
 int fs_resolve_new(const char *path, char *out, size_t n);
 
-/* 1 when the resolved path is one of the roots. */
-int fs_is_root(const char *resolved);
-
 /* Free bytes on the drive holding path, or -1. */
 long long fs_free_bytes(const char *path);
 
