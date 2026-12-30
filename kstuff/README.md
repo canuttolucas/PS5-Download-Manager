@@ -28,6 +28,6 @@ ElKerninoStuff went through rest mode once. Leave the power on while the screen 
 
 ## On the console
 
-Payload Manager starts it from the slot `local/kstuff-ng`, first in the autoload. ElKerninoStuff 0.1.6 (`local/elkerninostuff`) and the kstuff-ng 1.05 build used before (`local/kstuff`) are still installed.
+Payload Manager starts it from the slot `local/kstuff-ng`, first in the autoload. It is the only kstuff installed there: ElKerninoStuff 0.1.6 and the kstuff-ng 1.05 build used before were removed on 29 Dec 2026.
 
 Never load two kstuff builds in the same boot. To test another version, restart, stop the autoload during its countdown and start only that one.
