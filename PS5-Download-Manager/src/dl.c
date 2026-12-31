@@ -2721,6 +2721,15 @@ int dl_get_url(int id, char *url, size_t n, int *insecure)
     return ok;
 }
 
+int dl_is_running(void)
+{
+    int running = 0;
+    pthread_mutex_lock(&g_lock);
+    for (int i = 0; i < MAX_DL && !running; i++) running = g_dl[i].used && g_dl[i].state == ST_RUNNING;
+    pthread_mutex_unlock(&g_lock);
+    return running;
+}
+
 int dl_is_active(void)
 {
     int active = 0;

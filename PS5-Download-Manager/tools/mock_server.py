@@ -276,7 +276,8 @@ class H(BaseHTTPRequestHandler):
             if u.path == "/api/console/icon":
                 return self.send(200, ICON.read_bytes(), "image/png")
             if u.path == "/api/pkg":
-                return self.send(200, {"installs": [dict(i, starts_in=starts_in(i)) for i in INSTALLS], "free": PKG_FREE, "margin": 512 * 1024 ** 2, "scanning": False, "scanned": SCANNED, "found": FOUND if SCANNED else []})
+                waits = SCANNED and any(d["state"] == "running" for d in DOWNLOADS)
+                return self.send(200, {"installs": [dict(i, starts_in=starts_in(i)) for i in INSTALLS], "free": PKG_FREE, "margin": 512 * 1024 ** 2, "scanning": waits, "scan_waits": waits, "scanned": SCANNED and not waits, "found": FOUND if SCANNED and not waits else []})
             if u.path == "/api/fs/roots":
                 return self.send(200, {"roots": roots()})
             if u.path == "/api/fs/list":

@@ -54,8 +54,11 @@ void pkg_auto_install(const char *path, int delete_after);
 /* Called after a package file is deleted on completion (same callback as fs_set_changed). */
 void pkg_set_changed(void (*fn)(const char *from, const char *to));
 
-/* Looks for packages on the drives, in the background. */
+/* Looks for packages on the drives, in the background. Waits while a download runs, and starts over after it. */
 void pkg_scan(void);
+
+/* The check that tells a download is running. Set before pkg_init. */
+void pkg_set_downloading(int (*fn)(void));
 
 /* Drops a record that is not being installed; the file stays. Returns 1 if it did. */
 int pkg_remove(int id);

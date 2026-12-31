@@ -255,6 +255,7 @@ int main(void)
     fs_set_busy_check(busy_path);
     fs_set_changed(path_changed);
     pkg_set_changed(path_changed);
+    pkg_set_downloading(dl_is_running);
     settings_init(STATE_DIR);
     history_init(STATE_DIR);
     saved_init(STATE_DIR);

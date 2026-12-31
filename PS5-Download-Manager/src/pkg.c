@@ -84,7 +84,8 @@ static job_t g_jobs[MAX_JOBS];   /* oldest first */
 static int g_n;
 static found_t g_found[MAX_FOUND];
 static int g_nfound;
-static volatile int g_scanning, g_scanned, g_running;
+static volatile int g_scanning, g_scan_waits, g_scanned, g_running;
+static int (*g_downloading)(void);
 static char g_file[FS_PATH_MAX + 32], g_dir[FS_PATH_MAX];
 static pthread_t g_thread, g_scan_thread;
 static int g_has_scan;
@@ -1237,7 +1238,8 @@ void pkg_json(jb_t *b)
     jb_printf(b, "{");
     jobs_json(b, 1);
     jb_printf(b, ",\"free\":%lld,\"margin\":%lld", install_free(), ROOM_MARGIN);
-    jb_printf(b, ",\"scanning\":%s,\"scanned\":%s,\"found\":[", g_scanning ? "true" : "false", g_scanned ? "true" : "false");
+    jb_printf(b, ",\"scanning\":%s,\"scan_waits\":%s,\"scanned\":%s,\"found\":[", g_scanning ? "true" : "false",
+              g_scan_waits ? "true" : "false", g_scanned ? "true" : "false");
     for (int i = 0; i < g_nfound; i++) {
         jb_printf(b, "%s{", i ? "," : "");
         info_json(b, g_found[i].path, &g_found[i].info);
@@ -1249,20 +1251,44 @@ void pkg_json(jb_t *b)
 
 /* ---------- looking for packages ---------- */
 
-static void scan_dir(const char *dir, int depth, int *left)
+/* A search that began in the middle of a download never ended, nothing in /data could be opened from then on, and the
+ * PS5 had to be switched off (PS5, 28 Dec). What held it is not known, so the two never go together. */
+#define SCAN_QUIET_MS 3000      /* with no download for this long: the next in line may be about to start */
+
+static int downloading(void)
+{
+    return g_downloading && g_downloading();
+}
+
+static void wait_for_downloads(void)
+{
+    long long quiet = now_ms();
+    if (!downloading()) return;
+    g_scan_waits = 1;
+    log_line("pkg: the search waits for the downloads to end");
+    while (g_running && now_ms() - quiet < SCAN_QUIET_MS) {
+        sleep_ms(200);
+        if (downloading()) quiet = now_ms();
+    }
+    g_scan_waits = 0;
+}
+
+/* Returns 0 when it stopped because a download began. */
+static int scan_dir(const char *dir, int depth, int *left)
 {
     DIR *d = opendir(dir);
     struct dirent *e;
     char path[FS_PATH_MAX], err[160];
     struct stat st;
-    while (d && g_running && *left > 0 && (e = readdir(d)) != NULL) {
+    int ok = 1;
+    while (d && g_running && *left > 0 && (ok = ok && !downloading()) && (e = readdir(d)) != NULL) {
         (*left)--;
         if (e->d_name[0] == '.') continue;
         int k = snprintf(path, sizeof(path), "%s/%s", dir, e->d_name);
         if (k < 0 || (size_t)k >= sizeof(path) || lstat(path, &st) != 0) continue;
         /* "user" is where the PS5 keeps the games installed on an extended drive */
         if (S_ISDIR(st.st_mode) && depth < SCAN_DEPTH && !(depth == 1 && !strcmp(e->d_name, "user"))) {
-            scan_dir(path, depth + 1, left);
+            ok = scan_dir(path, depth + 1, left);
         } else if (S_ISREG(st.st_mode) && is_pkg_name(e->d_name)) {
             pkg_info_t info;
             if (!pkg_read(path, &info, err, sizeof(err))) continue;
@@ -1275,6 +1301,7 @@ static void scan_dir(const char *dir, int depth, int *left)
         }
     }
     if (d) closedir(d);
+    return ok;
 }
 
 static void *scan_main(void *arg)
@@ -1282,18 +1309,32 @@ static void *scan_main(void *arg)
     jb_t b;
     char root[FS_PATH_MAX];
     const char *p, *item;
-    int left = SCAN_ENTRIES;
-    long long start = now_ms();
+    int left, ok;
+    long long start;
     (void)arg;
-    jb_init(&b);
-    fs_roots_json(&b);
-    for (p = b.failed ? NULL : json_get(b.buf, "roots"); p && (p = json_next(p, &item)) != NULL;)
-        if (json_str(item, "path", root, sizeof(root))) scan_dir(root, 1, &left);
-    jb_free(&b);
+    do {
+        wait_for_downloads();
+        left = SCAN_ENTRIES;
+        ok = 1;
+        start = now_ms();
+        pthread_mutex_lock(&g_lock);
+        g_nfound = 0;
+        pthread_mutex_unlock(&g_lock);
+        jb_init(&b);
+        fs_roots_json(&b);
+        for (p = b.failed ? NULL : json_get(b.buf, "roots"); ok && p && (p = json_next(p, &item)) != NULL;)
+            if (json_str(item, "path", root, sizeof(root))) ok = scan_dir(root, 1, &left);
+        jb_free(&b);
+    } while (!ok && g_running);
     log_line("pkg: %d package(s) found in %lld ms, %d entries looked at", g_nfound, now_ms() - start, SCAN_ENTRIES - left);
     g_scanned = 1;
     g_scanning = 0;
     return NULL;
+}
+
+void pkg_set_downloading(int (*fn)(void))
+{
+    g_downloading = fn;
 }
 
 void pkg_scan(void)
@@ -1301,9 +1342,6 @@ void pkg_scan(void)
     if (g_scanning) return;
     if (g_has_scan) pthread_join(g_scan_thread, NULL);
     g_scanning = 1;
-    pthread_mutex_lock(&g_lock);
-    g_nfound = 0;
-    pthread_mutex_unlock(&g_lock);
     g_has_scan = thread_start(&g_scan_thread, scan_main, NULL, "pkg scan");
     if (!g_has_scan) g_scanning = 0;
 }

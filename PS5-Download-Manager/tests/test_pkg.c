@@ -648,6 +648,71 @@ static void test_pkg_auto_install_waits_a_little_then_installs(void)
     unlink(file);
 }
 
+static volatile int g_dl_running, g_dl_asked;
+
+static int dl_runs(void)
+{
+    g_dl_asked++;
+    return g_dl_running;
+}
+
+/* A download that starts once the search has begun */
+static int dl_starts_in_the_middle(void)
+{
+    if (++g_dl_asked == 4) g_dl_running = 1;
+    return g_dl_running;
+}
+
+static void test_pkg_scan_during_a_download_waits_for_its_end(void)
+{
+    /* arrange */
+    char game[400];
+    snprintf(game, sizeof(game), "%s/later.pkg", g_root);
+    make_ps4(game, "Found Later", "gd");
+    g_dl_running = 1;
+    pkg_set_downloading(dl_runs);
+    pkg_init(g_root);
+    /* act */
+    pkg_scan();
+    sleep_ms(1000);
+    check(says(pkg_json, "\"scanning\":true,\"scan_waits\":true") && !says(pkg_json, "later.pkg"), "the search waits while a download runs");
+    g_dl_running = 0;
+    sleep_ms(1000);
+    g_dl_running = 1;
+    sleep_ms(2800);
+    check(says(pkg_json, "\"scan_waits\":true"), "and for the next one in line");
+    g_dl_running = 0;
+    for (int i = 0; i < 300 && says(pkg_json, "\"scanning\":true"); i++) sleep_ms(20);
+    /* assert */
+    check(says(pkg_json, "later.pkg") && says(pkg_json, "\"scan_waits\":false"), "then it finds the packages by itself");
+
+    /* act: a download starts in the middle */
+    g_dl_asked = 0;
+    pkg_set_downloading(dl_starts_in_the_middle);
+    pkg_scan();
+    sleep_ms(1000);
+    check(says(pkg_json, "\"scan_waits\":true"), "a download that starts stops the search");
+    g_dl_running = 0;
+    for (int i = 0; i < 300 && says(pkg_json, "\"scanning\":true"); i++) sleep_ms(20);
+    char *s = NULL;
+    jb_t b;
+    jb_init(&b);
+    pkg_json(&b);
+    s = strstr(b.buf, "later.pkg");
+    check(s && !strstr(s + 1, "later.pkg"), "which begins again and lists each package once");
+    jb_free(&b);
+
+    /* act: shut down while it waits */
+    g_dl_running = 1;
+    pkg_scan();
+    sleep_ms(300);
+    long long t = now_ms();
+    pkg_stop();
+    check(now_ms() - t < 2000, "a search that waits does not hold the shutdown");
+    pkg_set_downloading(NULL);
+    unlink(game);
+}
+
 int main(void)
 {
     char tmpl[] = "/tmp/ps5dm-pkg-XXXXXX", cmd[300];
@@ -667,6 +732,7 @@ int main(void)
     test_pkg_check_a_game_installed_from_a_pkg_is_installed();
     test_pkg_install_the_version_already_there_is_told_as_such();
     test_pkg_auto_install_waits_a_little_then_installs();
+    test_pkg_scan_during_a_download_waits_for_its_end();
     test_exhistory_follows_the_files();
     snprintf(cmd, sizeof(cmd), "rm -rf '%s'", g_root);
     int r = system(cmd);
