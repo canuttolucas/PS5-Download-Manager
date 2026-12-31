@@ -7,7 +7,7 @@
 #define PSDM_VERSION "2.5.0"
 #endif
 #ifndef PSDM_BUILD
-#define PSDM_BUILD   97
+#define PSDM_BUILD   99
 #endif
 
 /* Not 8095 (Dump Forge), 8105 (OmniPad), 8090 (HearBridge) nor 8120 (BlueBird) */
