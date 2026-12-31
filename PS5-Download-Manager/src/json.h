@@ -46,7 +46,10 @@ void jb_str(jb_t *b, const char *s);
 /* Files of saved state. The whole file as text, for the caller to free, or NULL (errno says why). */
 char *json_load(const char *path);
 
-/* Replaces the file with the buffer, through a .tmp beside it. Returns 1 if it was written. */
+/* Waits until what was written to fd is on the drive. Returns 1 then, and on a drive that has no such wait. */
+int file_sync(int fd);
+
+/* Replaces the file with the buffer, through a .tmp beside it that is on the drive first. Returns 1 if it was written. */
 int jb_save(const jb_t *b, const char *path);
 
 #endif /* JSON_H */

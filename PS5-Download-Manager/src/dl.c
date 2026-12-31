@@ -153,6 +153,7 @@ struct dl {
     seg_t seg[MAX_SEG];
     int nseg;
     int invalid_part;
+    int from_bak;               /* what is done was read from the copy: <name>.part.json is not to be trusted */
     long long wait_ms, write_ms, writes, idle_ms, idle_since;
     long long errs;
     long long done;
@@ -404,11 +405,26 @@ static void save_queue_locked(void)
     g_dirty = 0;
 }
 
-/* <name>.part.json: what is done. Built under g_lock, written outside it. */
+/* How often what is done is saved. Each save waits for the drive, so a slow one is asked less often. */
+#define SAVE_EVERY_MS 15000
+#define SAVE_SHARE    20
+
+static long long save_every(long long took)
+{
+    long long every = SAVE_EVERY_MS;
+#ifndef __PROSPERO__
+    if (getenv("PS5DM_SAVE_MS")) every = atoll(getenv("PS5DM_SAVE_MS"));  /* host tests: a short download */
+#endif
+    return took * SAVE_SHARE > every ? took * SAVE_SHARE : every;
+}
+
+/* <name>.part.json: what is done. Built under g_lock, written outside it. It never tells of bytes that are not on
+ * the drive: they are sent there after it is built and before it is written. The one before stays as
+ * <name>.part.json.bak. A PS5 that restarted while it downloaded lost 25 GB for want of both (PS5, 31 Dec). */
 static void save_part(dl_t *d)
 {
     jb_t b;
-    char path[FS_PATH_MAX + 300];
+    char path[FS_PATH_MAX + 300], bak[FS_PATH_MAX + 300];
     jb_init(&b);
     pthread_mutex_lock(&g_lock);
     jb_printf(&b, "{\"size\":%lld,\"ranges\":%d,\"etag\":", d->size, d->ranges);
@@ -420,17 +436,28 @@ static void save_part(dl_t *d)
         jb_printf(&b, "%s[%lld,%lld,%lld]", i ? "," : "", d->seg[i].start, d->seg[i].pos, d->seg[i].end);
     jb_printf(&b, "]}\n");
     part_path(d, path, sizeof(path), ".part.json");
+    part_path(d, bak, sizeof(bak), ".part.json.bak");
     pthread_mutex_unlock(&g_lock);
-    jb_save(&b, path);
+    if (d->fd >= 0 && !file_sync(d->fd)) {
+        log_line("dl %d: progress not saved, the drive did not take the data (%s)", d->id, strerror(errno));
+        jb_free(&b);
+        return;
+    }
+    /* Only a good one becomes the copy: after a restart the good one may be the copy itself */
+    if (!d->from_bak) rename(path, bak);
+    if (jb_save(&b, path)) d->from_bak = 0;
+    else log_line("dl %d: progress not saved (%s)", d->id, strerror(errno));
     jb_free(&b);
 }
 
-static void load_part(dl_t *d)
+/* Reads one state file. Returns 0 when it is not there or cannot be trusted. */
+static int load_part_file(dl_t *d, const char *ext)
 {
     char path[FS_PATH_MAX + 300];
-    part_path(d, path, sizeof(path), ".part.json");
+    part_path(d, path, sizeof(path), ext);
     char *s = json_load(path);
-    if (!s) return;
+    if (!s) return 0;
+    d->invalid_part = 0;
     d->size = json_num(s, "size", -1);
     d->ranges = json_bool(s, "ranges", 0);
     json_str(s, "etag", d->etag, sizeof(d->etag));
@@ -468,6 +495,16 @@ static void load_part(dl_t *d)
     if (!d->nseg || !p || *p != ']') d->invalid_part = 1;
     if (!d->invalid_part) d->done = d->size - remaining;
     free(s);
+    return !d->invalid_part;
+}
+
+static void load_part(dl_t *d)
+{
+    if (load_part_file(d, ".part.json")) return;
+    if (!load_part_file(d, ".part.json.bak")) return;
+    d->from_bak = 1;
+    log_line("dl %d: the last saved progress cannot be read, going on from the one before, at %lld of %lld", d->id,
+             d->done, d->size);
 }
 
 static void load_queue(void)
@@ -1514,14 +1551,22 @@ static void pick_name(dl_t *d, const char *wanted)
     }
 }
 
+static void delete_state(const char *dir, const char *name)
+{
+    char path[FS_PATH_MAX + 300];
+    snprintf(path, sizeof(path), "%s/%s.part.json", dir, name);
+    unlink(path);
+    snprintf(path, sizeof(path), "%s/%s.part.json.bak", dir, name);
+    unlink(path);
+}
+
 static void delete_files(const char *dir, const char *name)
 {
     char path[FS_PATH_MAX + 300];
     if (!name[0]) return;
     snprintf(path, sizeof(path), "%s/%s.part", dir, name);
     unlink(path);
-    snprintf(path, sizeof(path), "%s/%s.part.json", dir, name);
-    unlink(path);
+    delete_state(dir, name);
 }
 
 /* The end of a run that was paused, cancelled, stopped for shutdown or sent back to the queue. What to do is read
@@ -2031,6 +2076,7 @@ static void run(dl_t *d)
         fail(d, msg, 0);
         return;
     }
+    if (restart) delete_state(d->dir, d->name);  /* of an older file with this name */
     char fstype[32];
     int in_order = fs_writes_in_order(d->dir, fstype, sizeof(fstype));
     long long written = fstat(d->fd, &st) == 0 ? (long long)st.st_size : -1;
@@ -2082,6 +2128,7 @@ static void run(dl_t *d)
     d->werr[0] = 0;
     pthread_mutex_unlock(&g_lock);
     save_part(d);
+    long long save_wait = save_every(0), saves = 0, save_ms = 0, save_max = 0;
 
     /* 4. Connections, in rounds: a round that ends with work left and some progress starts another
      * with as many connections as the server took */
@@ -2178,6 +2225,9 @@ static void run(dl_t *d)
                 double useful = (double)(done - minute_done) * 1000.0 / (double)(now - minute_t) / (1024.0 * 1024.0);
                 log_line("dl %d: %.2f MiB/s useful, %lld writes, mean wait %.1f ms, mean write %.1f ms", d->id,
                          useful, writes, writes ? (double)wait / writes : 0., writes ? (double)write / writes : 0.);
+                if (saves) log_line("dl %d: progress saved %lld time(s), mean %lld ms, longest %lld ms", d->id, saves,
+                                    save_ms / saves, save_max);
+                saves = save_ms = save_max = 0;
                 minute_done = done;
                 if (d->window) log_line("dl %d: writer waiting for next block %.1f%%", d->id,
                                         100.0 * (double)idle / (double)(now - minute_t));
@@ -2192,9 +2242,14 @@ static void run(dl_t *d)
                 minute_t = now;
                 minute_b = recv;
             }
-            if (now - last_save >= 2000) {
+            if (now - last_save >= save_wait) {
                 save_part(d);
-                last_save = now;
+                last_save = now_ms();
+                long long took = last_save - now;
+                save_wait = save_every(took);
+                saves++;
+                save_ms += took;
+                if (took > save_max) save_max = took;
             }
             if (!alive) break;
         }
@@ -2242,6 +2297,7 @@ static void run(dl_t *d)
              d->done - done_at_start, secs10 / 10, secs10 % 10, avg / (1024.0 * 1024.0), accepted, refused);
     http_log_pools();
     if (complete) fsync(d->fd);
+    else if (stop != STOP_CANCEL) save_part(d);
     close(d->fd);
     d->fd = -1;
 
@@ -2250,7 +2306,8 @@ static void run(dl_t *d)
         return;
     }
     if (complete) {
-        char final_path[FS_PATH_MAX + 300], json[FS_PATH_MAX + 300];
+        char final_path[FS_PATH_MAX + 300], was[256];
+        snprintf(was, sizeof(was), "%s", d->name);
         snprintf(final_path, sizeof(final_path), "%s/%s", d->dir, d->name);
         if (exists(final_path)) {
             char old[256];
@@ -2258,13 +2315,12 @@ static void run(dl_t *d)
             pick_name(d, old);
             snprintf(final_path, sizeof(final_path), "%s/%s", d->dir, d->name);
         }
-        part_path(d, json, sizeof(json), ".part.json");
         if (rename(part, final_path) != 0) {
             snprintf(msg, sizeof(msg), "the file is complete but could not be renamed (%s)", strerror(errno));
             fail(d, msg, 0);
             return;
         }
-        unlink(json);
+        delete_state(d->dir, was);
         pthread_mutex_lock(&g_lock);
         d->state = ST_DONE;
         record(d, 1);
@@ -2279,7 +2335,6 @@ static void run(dl_t *d)
         if (g_done) g_done(final_path);
         return;
     }
-    save_part(d);
     if (stop == STOP_PAUSE || stop == STOP_SHUTDOWN || stop == STOP_YIELD) {
         finish_stopped(d);
         return;

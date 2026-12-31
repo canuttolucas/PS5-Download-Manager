@@ -13,6 +13,7 @@
 #include "util.h"
 
 #include <netinet/in.h>
+#include <fcntl.h>
 #include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -985,6 +986,137 @@ static void test_dl_short_partial_file_blocks_resume(void)
     dl_remove(id);
 }
 
+/* What the drive really has when the PS5 goes off: each file as it was at its last fsync. */
+static char g_drive[300];
+static volatile int g_drive_on;
+static int g_drive_saves;
+
+static void copy_file(const char *from, const char *to)
+{
+    static char buf[65536];
+    int in = open(from, O_RDONLY), out = open(to, O_WRONLY | O_CREAT | O_TRUNC, 0666);
+    ssize_t n;
+    while (in >= 0 && out >= 0 && (n = read(in, buf, sizeof(buf))) > 0)
+        if (write(out, buf, (size_t)n) != n) break;
+    if (in >= 0) close(in);
+    if (out >= 0) close(out);
+}
+
+int fsync(int fd)
+{
+    if (!g_drive_on) return 0;
+    char link[64], path[600], kept[1000];
+    snprintf(link, sizeof(link), "/proc/self/fd/%d", fd);
+    ssize_t n = readlink(link, path, sizeof(path) - 1);
+    if (n <= 0) return 0;
+    path[n] = 0;
+    const char *name = strrchr(path, '/') + 1;
+    if (strncmp(name, "game.bin.part", 13)) return 0;
+    snprintf(kept, sizeof(kept), "%s/%s", g_drive, name);
+    copy_file(path, kept);
+    if (strstr(name, ".json")) g_drive_saves++;
+    return 0;
+}
+
+static void write_in_dl(const char *name, const char *text)
+{
+    char path[600];
+    snprintf(path, sizeof(path), "%s/%s", g_dl_dir, name);
+    FILE *f = fopen(path, "wb");
+    if (!f) return;
+    fputs(text, f);
+    fclose(f);
+}
+
+static void test_dl_power_cut_keeps_only_what_reached_the_drive(void)
+{
+    /* arrange: a download saved a few times */
+    char from[600], to[600];
+    snprintf(g_drive, sizeof(g_drive), "%s/drive", g_root);
+    mkdir(g_drive, 0777);
+    setenv("PS5DM_SAVE_MS", "400", 1);
+    server(1, 0, 0, 4000);
+    g_drive_saves = 0;
+    g_drive_on = 1;
+    int id = add("/files/game.bin", 4);
+    for (int i = 0; i < 1000 && g_drive_saves < 4; i++) sleep_ms(10);
+    int saves = g_drive_saves;
+    g_drive_on = 0;
+    /* act: the power goes, and what never got to the drive goes with it */
+    dl_stop();
+    snprintf(from, sizeof(from), "%s/game.bin.part", g_drive);
+    snprintf(to, sizeof(to), "%s/game.bin.part", g_dl_dir);
+    copy_file(from, to);
+    snprintf(from, sizeof(from), "%s/game.bin.part.json.tmp", g_drive);
+    snprintf(to, sizeof(to), "%s/game.bin.part.json", g_dl_dir);
+    copy_file(from, to);
+    server(1, 0, 0, 0);
+    dl_init(g_state);
+    view_t v = wait_for(id, 0);
+    /* assert */
+    check(saves >= 4, "power cut: the progress gets to the drive while it downloads");
+    check(!strcmp(v.state, "done") && file_matches("game.bin", 0), "power cut: it goes on, and the bytes match");
+    check(S.sent < FILE_SIZE, "power cut: not from the start");
+    dl_remove(id);
+    remove_file("game.bin");
+    unsetenv("PS5DM_SAVE_MS");
+}
+
+static void test_dl_damaged_state_goes_on_from_the_one_before(void)
+{
+    static const char *const damage[] = { "", "{\"size\":125836", NULL };
+    for (int i = 0; i < 3; i++) {
+        /* arrange */
+        setenv("PS5DM_SAVE_MS", "300", 1);
+        server(1, 0, 0, 4000);
+        int id = add("/files/game.bin", 4);
+        wait_for(id, FILE_SIZE / 2);
+        dl_stop();
+        check(exists_in_dl("game.bin.part.json.bak"), "damaged state: the one before is kept");
+        /* act */
+        if (damage[i]) write_in_dl("game.bin.part.json", damage[i]);
+        else remove_file("game.bin.part.json");
+        server(1, 0, 0, 4000);
+        dl_init(g_state);
+        /* assert */
+        wait_state(id, "running");
+        sleep_ms(400);
+        dl_stop();
+        if (i == 0) write_in_dl("game.bin.part.json", "");
+        server(1, 0, 0, 0);
+        dl_init(g_state);
+        view_t v = wait_for(id, 0);
+        check(!strcmp(v.state, "done") && file_matches("game.bin", 0), "damaged state: it goes on, twice, and the bytes match");
+        check(S.sent < FILE_SIZE, "damaged state: not from the start");
+        check(!exists_in_dl("game.bin.part.json") && !exists_in_dl("game.bin.part.json.bak"), "damaged state: nothing left behind");
+        dl_remove(id);
+        remove_file("game.bin");
+    }
+    unsetenv("PS5DM_SAVE_MS");
+}
+
+static void test_dl_both_states_damaged_blocks_resume(void)
+{
+    /* arrange */
+    setenv("PS5DM_SAVE_MS", "300", 1);
+    server(1, 0, 0, 4000);
+    int id = add("/files/game.bin", 4);
+    wait_for(id, FILE_SIZE / 2);
+    dl_stop();
+    long long bytes = part_size("game.bin.part");
+    /* act */
+    write_in_dl("game.bin.part.json", "");
+    write_in_dl("game.bin.part.json.bak", "");
+    dl_init(g_state);
+    view_t v = wait_for(id, 0);
+    /* assert */
+    check(!strcmp(v.state, "failed") && part_size("game.bin.part") == bytes, "both damaged: the file is left as it is");
+    dl_remove(id);
+    for (int i = 0; i < 200 && exists_in_dl("game.bin.part.json.bak"); i++) sleep_ms(10);
+    check(!exists_in_dl("game.bin.part") && !exists_in_dl("game.bin.part.json.bak"), "both damaged: a cancel leaves nothing");
+    unsetenv("PS5DM_SAVE_MS");
+}
+
 static void test_dl_in_order_drive_file_never_runs_ahead(void)
 {
     /* arrange */
@@ -1715,6 +1847,9 @@ static void (*const tests[])(void) = {
     test_dl_file_changed_on_server_preserves_progress,
     test_dl_in_order_restart_keeps_recycled_chunks,
     test_dl_short_partial_file_blocks_resume,
+    test_dl_power_cut_keeps_only_what_reached_the_drive,
+    test_dl_damaged_state_goes_on_from_the_one_before,
+    test_dl_both_states_damaged_blocks_resume,
     test_dl_cancel_deletes_temporary_files,
     test_history_move_delete_cancel_follow_the_file,
     test_dl_page_link_refused_keeps_part,

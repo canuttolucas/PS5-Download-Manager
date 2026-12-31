@@ -251,6 +251,11 @@ char *json_load(const char *path)
     return buf;
 }
 
+int file_sync(int fd)
+{
+    return fsync(fd) == 0 || errno == EINVAL || errno == EOPNOTSUPP;
+}
+
 int jb_save(const jb_t *b, const char *path)
 {
     size_t n = strlen(path) + 5;
@@ -259,6 +264,8 @@ int jb_save(const jb_t *b, const char *path)
     snprintf(tmp, n, "%s.tmp", path);
     FILE *f = fopen(tmp, "wb");
     int ok = f && fwrite(b->buf, 1, b->len, f) == b->len;
+    /* On the drive before it takes the old one's place: a restart would leave the new name with nothing in it */
+    if (ok && (fflush(f) != 0 || !file_sync(fileno(f)))) ok = 0;
     if (f && fclose(f) != 0) ok = 0;
     if (ok && rename(tmp, path) != 0) ok = 0;
     if (f && !ok) {
